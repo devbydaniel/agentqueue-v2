@@ -1,5 +1,9 @@
 /* eslint-disable sonarjs/publicly-writable-directories */
-import { getTestDb, truncateAll } from '../../test/integration/db.js';
+import {
+  getTestDb,
+  truncateAll,
+  closeTestDb,
+} from '../../test/integration/db.js';
 import { RunRepository } from './run.repository.js';
 import { RunStartupRecoveryService } from './run-startup-recovery.service.js';
 
@@ -15,6 +19,10 @@ describe('RunStartupRecoveryService (integration)', () => {
 
   beforeEach(async () => {
     await truncateAll();
+  });
+
+  afterAll(async () => {
+    await closeTestDb();
   });
 
   it('should mark running run rows as interrupted on init', async () => {

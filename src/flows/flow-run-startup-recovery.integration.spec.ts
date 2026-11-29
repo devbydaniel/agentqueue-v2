@@ -1,4 +1,8 @@
-import { getTestDb, truncateAll } from '../../test/integration/db.js';
+import {
+  getTestDb,
+  truncateAll,
+  closeTestDb,
+} from '../../test/integration/db.js';
 import { FlowRunRepository } from './flow-run.repository.js';
 import { FlowRunStartupRecoveryService } from './flow-run-startup-recovery.service.js';
 
@@ -14,6 +18,10 @@ describe('FlowRunStartupRecoveryService (integration)', () => {
 
   beforeEach(async () => {
     await truncateAll();
+  });
+
+  afterAll(async () => {
+    await closeTestDb();
   });
 
   it('should mark running flow run rows as interrupted on init', async () => {
