@@ -220,11 +220,11 @@ export class TelegramIngestService {
     sessionKey: string,
   ): Promise<void> {
     await this.externalSessionRepository.deleteBySessionKey(sessionKey);
-    // The reset reply is the chat's last word: the stopped run sends no
-    // error, and so no longer ends the typing indicator either.
+    // The reset reply is the chat's last word: queued runs never start, and
+    // the stopped run sends no error, so no longer ends the typing indicator.
     this.telegramService.stopTypingIndicator(sessionKey);
     try {
-      this.runsService.stopSession(sessionKey);
+      await this.runsService.stopSessionRuns(sessionKey);
     } catch (error) {
       this.logger.error('Failed to stop Telegram session during reset', {
         error: error as Error,

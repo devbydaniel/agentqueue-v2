@@ -23,7 +23,7 @@ describe('SlackIngestService', () => {
   let runsService: jest.Mocked<
     Pick<
       RunsService,
-      'abortSession' | 'stopSession' | 'hasUnfinishedSessionRuns' | 'enqueue'
+      'stopSessionRuns' | 'hasUnfinishedSessionRuns' | 'enqueue'
     >
   >;
   let externalSessionRepository: jest.Mocked<
@@ -66,8 +66,9 @@ describe('SlackIngestService', () => {
       getSlackTriggersForBot: jest.fn().mockReturnValue([trigger]),
     };
     runsService = {
-      abortSession: jest.fn().mockReturnValue(true),
-      stopSession: jest.fn().mockReturnValue(true),
+      stopSessionRuns: jest
+        .fn()
+        .mockResolvedValue({ cancelled: 0, stopped: true }),
       hasUnfinishedSessionRuns: jest.fn().mockResolvedValue(false),
       enqueue: jest
         .fn()
@@ -103,8 +104,7 @@ describe('SlackIngestService', () => {
         sessionKey,
       );
       // A stopped run posts no error; an aborted one would post "Run aborted".
-      expect(runsService.stopSession).toHaveBeenCalledWith(sessionKey);
-      expect(runsService.abortSession).not.toHaveBeenCalled();
+      expect(runsService.stopSessionRuns).toHaveBeenCalledWith(sessionKey);
       expect(slackService.sendDirectMessage).toHaveBeenCalledTimes(1);
       expect(slackService.sendDirectMessage).toHaveBeenCalledWith({
         botName: 'assistant',
@@ -115,10 +115,27 @@ describe('SlackIngestService', () => {
       expect(runsService.enqueue).not.toHaveBeenCalled();
     });
 
-    it('still replies when stopping the run throws', async () => {
-      runsService.stopSession.mockImplementation(() => {
-        throw new Error('tracker broke');
+    it('cancels the queued runs before replying, so none starts and replies after it', async () => {
+      const order: string[] = [];
+      runsService.stopSessionRuns.mockImplementation(() => {
+        order.push('stop');
+        return Promise.resolve({ cancelled: 1, stopped: false });
       });
+      slackService.sendDirectMessage.mockImplementation(() => {
+        order.push('reply');
+        return Promise.resolve();
+      });
+
+      await message('/reset');
+      await flush();
+
+      expect(runsService.stopSessionRuns).toHaveBeenCalledWith(sessionKey);
+      expect(order).toEqual(['stop', 'reply']);
+      expect(slackService.sendDirectMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('still replies when stopping the run throws', async () => {
+      runsService.stopSessionRuns.mockRejectedValue(new Error('tracker broke'));
 
       await message('/reset');
       await flush();
@@ -140,8 +157,7 @@ describe('SlackIngestService', () => {
       expect(externalSessionRepository.deleteBySessionKey).toHaveBeenCalledWith(
         sessionKey,
       );
-      expect(runsService.abortSession).not.toHaveBeenCalled();
-      expect(runsService.stopSession).not.toHaveBeenCalled();
+      expect(runsService.stopSessionRuns).not.toHaveBeenCalled();
       expect(runsService.enqueue).toHaveBeenCalledWith(
         expect.objectContaining({ externalSessionId: sessionKey }),
       );
@@ -157,8 +173,7 @@ describe('SlackIngestService', () => {
       expect(
         externalSessionRepository.deleteBySessionKey,
       ).not.toHaveBeenCalled();
-      expect(runsService.abortSession).not.toHaveBeenCalled();
-      expect(runsService.stopSession).not.toHaveBeenCalled();
+      expect(runsService.stopSessionRuns).not.toHaveBeenCalled();
       // The message continues the conversation, queued behind the run.
       expect(runsService.enqueue).toHaveBeenCalledWith(
         expect.objectContaining({

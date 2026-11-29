@@ -109,9 +109,9 @@ export class SlackIngestService {
   ): Promise<void> {
     await this.externalSessionRepository.deleteBySessionKey(sessionKey);
     try {
-      // The reset reply is the thread's last word: the stopped run posts no
-      // error into the thread.
-      this.runsService.stopSession(sessionKey);
+      // The reset reply is the thread's last word: queued runs never start,
+      // and the stopped run posts no error into the thread.
+      await this.runsService.stopSessionRuns(sessionKey);
     } catch (error) {
       this.logger.error('Failed to stop Slack session during reset', {
         error: error as Error,

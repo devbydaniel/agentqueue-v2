@@ -20,10 +20,7 @@ describe('TelegramIngestService', () => {
   let service: TelegramIngestService;
   let tmpDir: string;
   let runsService: jest.Mocked<
-    Pick<
-      RunsService,
-      'abortSession' | 'stopSession' | 'steerSession' | 'enqueue'
-    >
+    Pick<RunsService, 'stopSessionRuns' | 'steerSession' | 'enqueue'>
   >;
   let externalSessionRepository: jest.Mocked<
     Pick<ExternalSessionRepository, 'deleteBySessionKey' | 'upsertSession'>
@@ -52,8 +49,9 @@ describe('TelegramIngestService', () => {
       getTelegramTriggersForBot: jest.fn().mockReturnValue([trigger]),
     };
     runsService = {
-      abortSession: jest.fn().mockReturnValue(true),
-      stopSession: jest.fn().mockReturnValue(true),
+      stopSessionRuns: jest
+        .fn()
+        .mockResolvedValue({ cancelled: 0, stopped: true }),
       steerSession: jest.fn().mockResolvedValue(false),
       enqueue: jest
         .fn()
@@ -108,8 +106,7 @@ describe('TelegramIngestService', () => {
         sessionKey,
       );
       // A stopped run reports no error; an aborted one would send "Run aborted".
-      expect(runsService.stopSession).toHaveBeenCalledWith(sessionKey);
-      expect(runsService.abortSession).not.toHaveBeenCalled();
+      expect(runsService.stopSessionRuns).toHaveBeenCalledWith(sessionKey);
       expect(telegramService.stopTypingIndicator).toHaveBeenCalledWith(
         sessionKey,
       );
@@ -125,8 +122,30 @@ describe('TelegramIngestService', () => {
       expect(runsService.enqueue).not.toHaveBeenCalled();
     });
 
+    it('cancels the queued runs before replying, so none starts and replies after it', async () => {
+      const order: string[] = [];
+      runsService.stopSessionRuns.mockImplementation(() => {
+        order.push('stop');
+        return Promise.resolve({ cancelled: 2, stopped: false });
+      });
+      telegramService.sendDirectMessage.mockImplementation(() => {
+        order.push('reply');
+        return Promise.resolve();
+      });
+
+      await reset();
+      await flush();
+
+      expect(runsService.stopSessionRuns).toHaveBeenCalledWith(sessionKey);
+      expect(order).toEqual(['stop', 'reply']);
+      expect(telegramService.emitRunError).not.toHaveBeenCalled();
+    });
+
     it('replies the same when no run was in progress', async () => {
-      runsService.stopSession.mockReturnValue(false);
+      runsService.stopSessionRuns.mockResolvedValue({
+        cancelled: 0,
+        stopped: false,
+      });
 
       await reset('🆕 New Session');
       await flush();
@@ -140,9 +159,7 @@ describe('TelegramIngestService', () => {
     });
 
     it('still replies when stopping the run throws', async () => {
-      runsService.stopSession.mockImplementation(() => {
-        throw new Error('tracker broke');
-      });
+      runsService.stopSessionRuns.mockRejectedValue(new Error('tracker broke'));
 
       await reset();
       await flush();
