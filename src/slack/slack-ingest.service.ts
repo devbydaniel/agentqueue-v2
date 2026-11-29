@@ -107,7 +107,17 @@ export class SlackIngestService {
     sessionKey: string,
     params: SlackIngestParams,
   ): Promise<void> {
-    await this.teardownSession(sessionKey);
+    await this.externalSessionRepository.deleteBySessionKey(sessionKey);
+    try {
+      // The reset reply is the thread's last word: the stopped run posts no
+      // error into the thread.
+      this.runsService.stopSession(sessionKey);
+    } catch (error) {
+      this.logger.error('Failed to stop Slack session during reset', {
+        error: error as Error,
+        sessionKey,
+      });
+    }
     void this.slackService
       .sendDirectMessage({
         botName: params.botName,
@@ -123,27 +133,29 @@ export class SlackIngestService {
       });
   }
 
+  /**
+   * Start the thread's next run in a fresh session once the last one has been
+   * idle for an hour. A session with a run still queued or working is not
+   * idle, however long ago its last message came (a long or long-queued run):
+   * that run finishes and replies as usual, and the new message continues its
+   * conversation, queued behind it.
+   */
   private async expireIfIdle(sessionKey: string): Promise<void> {
     const existing =
       await this.externalSessionRepository.findBySessionKey(sessionKey);
     if (
-      existing?.lastActivityAt &&
-      Date.now() - existing.lastActivityAt.getTime() > SLACK_SESSION_IDLE_MS
+      !existing?.lastActivityAt ||
+      Date.now() - existing.lastActivityAt.getTime() <= SLACK_SESSION_IDLE_MS
     ) {
-      await this.teardownSession(sessionKey);
+      return;
     }
-  }
-
-  private async teardownSession(sessionKey: string): Promise<void> {
-    await this.externalSessionRepository.deleteBySessionKey(sessionKey);
-    try {
-      this.runsService.abortSession(sessionKey);
-    } catch (error) {
-      this.logger.error('Failed to abort Slack session', {
-        error: error as Error,
+    if (await this.runsService.hasUnfinishedSessionRuns(sessionKey)) {
+      this.logger.log('Not expiring an idle Slack session with a run', {
         sessionKey,
       });
+      return;
     }
+    await this.externalSessionRepository.deleteBySessionKey(sessionKey);
   }
 
   private async enqueueRun(

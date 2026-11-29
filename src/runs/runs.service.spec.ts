@@ -73,6 +73,7 @@ describe('RunsService', () => {
             markWaitingQueueJob: jest.fn().mockResolvedValue(undefined),
             save: jest.fn().mockResolvedValue(undefined),
             abortWaitingByExternalSessionId: jest.fn().mockResolvedValue([]),
+            hasUnfinishedByExternalSessionId: jest.fn().mockResolvedValue(true),
           },
         },
         {
@@ -152,6 +153,17 @@ describe('RunsService', () => {
       mockBoss.cancel.mockRejectedValueOnce(new Error('queue down'));
 
       await expect(service.abortWaitingSessionRuns('chat-1')).resolves.toBe(1);
+    });
+  });
+
+  describe('hasUnfinishedSessionRuns', () => {
+    it('asks the repository about the session', async () => {
+      await expect(
+        service.hasUnfinishedSessionRuns('slack:a:b:c'),
+      ).resolves.toBe(true);
+      expect(
+        runRepository.hasUnfinishedByExternalSessionId,
+      ).toHaveBeenCalledWith('slack:a:b:c');
     });
   });
 

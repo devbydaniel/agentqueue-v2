@@ -126,6 +126,13 @@ export class RunsService {
     return runs.length;
   }
 
+  /** Whether the session has a run that is still queued or working. */
+  hasUnfinishedSessionRuns(externalSessionId: string): Promise<boolean> {
+    return this.runRepository.hasUnfinishedByExternalSessionId(
+      externalSessionId,
+    );
+  }
+
   async findTriggerNameByExternalSessionId(
     externalSessionId: string,
   ): Promise<string | null> {

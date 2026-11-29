@@ -218,6 +218,20 @@ export class RunRepository {
     );
   }
 
+  /** Whether the session has a run that is still queued or working. */
+  async hasUnfinishedByExternalSessionId(
+    externalSessionId: string,
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT EXISTS (
+        SELECT 1 FROM runs
+        WHERE external_session_id = $1 AND status IN ('waiting', 'running')
+      ) AS unfinished`,
+      [externalSessionId],
+    );
+    return (result.rows[0] as { unfinished: boolean }).unfinished;
+  }
+
   async findTriggerNameByExternalSessionId(
     externalSessionId: string,
   ): Promise<string | null> {

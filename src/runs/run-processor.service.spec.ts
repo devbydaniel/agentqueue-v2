@@ -655,6 +655,22 @@ describe('RunProcessorService', () => {
         expect(saved.at(-1)?.status).toBe('aborted');
       });
 
+      it('posts no error into the Slack thread (a reset during the run)', async () => {
+        const slack = sourceHandler('slack');
+        slackFactory.createForRun.mockReturnValue(slack);
+        givenRun({
+          source: 'slack',
+          externalSessionId: 'slack:bot:D1:1.2',
+          triggerName: 'slack-assistant',
+        });
+        givenPromptRunsUntilAborted();
+
+        await endWhileRunning(() => service.stopSession('slack:bot:D1:1.2'));
+
+        expect(slack.emitError).not.toHaveBeenCalled();
+        expect(slack.finalize).not.toHaveBeenCalled();
+      });
+
       it('suppresses only the stopped run: the next run reports its error', async () => {
         const linear = sourceHandler('linear');
         linearFactory.createForRun.mockReturnValue(linear);
