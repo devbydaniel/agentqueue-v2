@@ -3,6 +3,7 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Public } from '../auth/public.decorator.js';
 import { LinearWebhooksService } from './linear-webhooks.service.js';
 import { GithubWebhooksService } from './github-webhooks.service.js';
+import { TaprootWebhooksService } from './taproot-webhooks.service.js';
 
 interface RawBodyRequest {
   rawBody?: Buffer;
@@ -17,6 +18,7 @@ export class WebhooksController {
   constructor(
     private readonly linearWebhooksService: LinearWebhooksService,
     private readonly githubWebhooksService: GithubWebhooksService,
+    private readonly taprootWebhooksService: TaprootWebhooksService,
   ) {}
 
   @Get('linear/:agentName')
@@ -56,6 +58,33 @@ export class WebhooksController {
       body: req.body as Record<string, unknown>,
     });
     return { accepted: true };
+  }
+
+  @Post('taproot/:name')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Receive Taproot chat webhooks',
+    description:
+      "Verifies the Taproot-Signature HMAC and the webhookTimestamp, then steers the message into the chat's running run, enqueues a new run, or stops the chat. Returns 200 right after dispatch.",
+  })
+  @ApiResponse({ status: 200, description: 'Webhook accepted' })
+  @ApiResponse({ status: 400, description: 'Malformed payload' })
+  @ApiResponse({
+    status: 401,
+    description: 'Missing or invalid signature, or stale timestamp',
+  })
+  @ApiResponse({ status: 404, description: 'Taproot trigger not found' })
+  handleTaprootWebhook(
+    @Param('name') name: string,
+    @Req() req: RawBodyRequest,
+  ): { ok: boolean } {
+    this.taprootWebhooksService.handleWebhook({
+      triggerName: name,
+      rawBody: req.rawBody,
+      signatureHeader: req.headers['taproot-signature'] as string | undefined,
+      body: req.body,
+    });
+    return { ok: true };
   }
 
   @Post('github')

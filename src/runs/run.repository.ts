@@ -194,6 +194,30 @@ export class RunRepository {
     return result.rows as { id: string }[];
   }
 
+  /**
+   * Abort the session's runs that have not started yet, in one statement, so
+   * a worker picking one up afterwards skips it. Returns their queue job ids.
+   */
+  async abortWaitingByExternalSessionId(
+    externalSessionId: string,
+  ): Promise<{ id: string; queueJobId: string | null }[]> {
+    const result = await this.pool.query(
+      `UPDATE runs
+      SET
+        status = 'aborted',
+        error_message = 'Stopped before it started',
+        completed_at = $2,
+        updated_at = $2
+      WHERE external_session_id = $1 AND status = 'waiting'
+      RETURNING id, queue_job_id`,
+      [externalSessionId, new Date()],
+    );
+
+    return (result.rows as { id: string; queue_job_id: string | null }[]).map(
+      (row) => ({ id: row.id, queueJobId: row.queue_job_id }),
+    );
+  }
+
   async findTriggerNameByExternalSessionId(
     externalSessionId: string,
   ): Promise<string | null> {

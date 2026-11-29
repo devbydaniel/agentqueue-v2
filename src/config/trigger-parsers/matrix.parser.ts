@@ -4,7 +4,11 @@ import {
   type MatrixTrigger,
 } from '../trigger-config.interface.js';
 import { normalizeCwd } from '../../common/utils/cwd-path.js';
-import { hasRequiredFields, validateCwd } from './common.js';
+import {
+  hasRequiredFields,
+  trimTrailingSlashes,
+  validateCwd,
+} from './common.js';
 
 const REQUIRED = [
   'name',
@@ -28,12 +32,6 @@ const validate = (
     'matrix',
     logger,
   );
-};
-
-const trimTrailingSlashes = (url: string): string => {
-  let end = url.length;
-  while (end > 0 && url[end - 1] === '/') end--;
-  return url.slice(0, end);
 };
 
 const isWebsocketUrl = (value: unknown): value is string =>

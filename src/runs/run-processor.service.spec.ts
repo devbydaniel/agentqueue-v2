@@ -16,6 +16,7 @@ import { RunLifecycleService } from './run-lifecycle.service.js';
 import { RunHandlerBuilder } from './run-handler-builder.service.js';
 import { RunSourceNotifier } from './run-source-notifier.service.js';
 import { LinearCallbackHandlerFactory } from '../callbacks/handlers/linear.callback-handler.js';
+import { TaprootCallbackHandlerFactory } from '../callbacks/handlers/taproot.callback-handler.js';
 import { SlackStreamingCallbackHandlerFactory } from '../slack/slack-streaming.callback-handler.js';
 import { MatrixStreamingCallbackHandlerFactory } from '../matrix/matrix-streaming.callback-handler.js';
 import { MatrixCallCallbackHandlerFactory } from '../matrix/matrix-call.callback-handler.js';
@@ -95,6 +96,7 @@ describe('RunProcessorService', () => {
   let linearFactory: { createForRun: jest.Mock; envForRun: jest.Mock };
   let slackFactory: { createForRun: jest.Mock };
   let matrixFactory: { createForRun: jest.Mock };
+  let taprootFactory: { createForRun: jest.Mock };
   let tracingFactory: { createForRun: jest.Mock; wrapWithContext: jest.Mock };
   /** Snapshot of every saved run, since the service mutates one Run object. */
   let saved: Run[];
@@ -124,6 +126,7 @@ describe('RunProcessorService', () => {
       emitResponse: jest.fn().mockResolvedValue(undefined),
       emitError: jest.fn().mockResolvedValue(undefined),
       finalize: jest.fn().mockResolvedValue(undefined),
+      emitDone: jest.fn().mockResolvedValue(undefined),
     };
   }
 
@@ -157,6 +160,7 @@ describe('RunProcessorService', () => {
     };
     slackFactory = { createForRun: jest.fn() };
     matrixFactory = { createForRun: jest.fn() };
+    taprootFactory = { createForRun: jest.fn() };
     tracingFactory = {
       createForRun: jest.fn().mockReturnValue({
         handler: { name: 'tracing-enrichment', onEvent: jest.fn() },
@@ -199,6 +203,7 @@ describe('RunProcessorService', () => {
           provide: MatrixCallCallbackHandlerFactory,
           useValue: { createForRun: jest.fn() },
         },
+        { provide: TaprootCallbackHandlerFactory, useValue: taprootFactory },
         { provide: TracingEnrichmentHandlerFactory, useValue: tracingFactory },
         { provide: TelegramService, useValue: telegramService },
         { provide: RUN_EVENT_HANDLERS, useValue: [] },
@@ -328,6 +333,27 @@ describe('RunProcessorService', () => {
         expect(saved.at(-1)?.errorMessage).toBe('Run timed out after 1ms');
       },
     );
+
+    it('marks the run aborted, not timed out, when it is stopped by its session', async () => {
+      givenRun({ source: 'taproot', externalSessionId: 'chat-1' });
+      session.prompt.mockImplementation(
+        () =>
+          new Promise<void>((resolve) =>
+            session.abort.mockImplementation(() => {
+              resolve();
+              return Promise.resolve();
+            }),
+          ),
+      );
+
+      const processing = service.processRun('run-123');
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(service.abortSession('chat-1')).toBe(true);
+
+      await expect(processing).rejects.toThrow('Agent run aborted');
+      expect(saved.at(-1)?.status).toBe('aborted');
+      expect(saved.at(-1)?.errorMessage).toBe('Run aborted');
+    });
 
     it('skips the errored write when the run is already terminal (abort race)', async () => {
       const run = givenRun();
@@ -492,6 +518,77 @@ describe('RunProcessorService', () => {
         'telegram:bot:123:main',
         'telegram crashed',
       );
+    });
+
+    describe('taproot', () => {
+      const taprootRun: Partial<Run> = {
+        source: 'taproot',
+        externalSessionId: 'chat-block-1',
+        triggerName: 'taproot',
+      };
+
+      it('posts done on success and the error on failure', async () => {
+        const taproot = sourceHandler('taproot');
+        taprootFactory.createForRun.mockReturnValue(taproot);
+
+        givenRun(taprootRun);
+        await service.processRun('run-123');
+        expect(taprootFactory.createForRun).toHaveBeenCalledWith(
+          'taproot',
+          'chat-block-1',
+        );
+        expect(taproot.onEvent).toHaveBeenCalledTimes(2);
+        expect(taproot.emitDone).toHaveBeenCalledTimes(1);
+        expect(taproot.emitError).not.toHaveBeenCalled();
+
+        givenRun(taprootRun);
+        givenPromptFails('taproot crashed');
+        await expect(service.processRun('run-123')).rejects.toThrow();
+        expect(taproot.emitError).toHaveBeenCalledWith('taproot crashed');
+      });
+
+      it('does not fail the run when Taproot delivery fails', async () => {
+        const taproot = sourceHandler('taproot');
+        taproot.emitDone.mockRejectedValue(new Error('Taproot down'));
+        taprootFactory.createForRun.mockReturnValue(taproot);
+        givenRun(taprootRun);
+
+        await service.processRun('run-123');
+
+        expect(saved.at(-1)?.status).toBe('succeeded');
+      });
+
+      it("resumes the chat's pi session on a follow-up run", async () => {
+        const sessions = new Map<string, string>();
+        externalSessionRepository.findSessionId.mockImplementation(
+          (key: string) => Promise.resolve(sessions.get(key) ?? null),
+        );
+        externalSessionRepository.upsertSession.mockImplementation(
+          (params: { sessionKey: string; sessionId: string }) => {
+            sessions.set(params.sessionKey, params.sessionId);
+            return Promise.resolve();
+          },
+        );
+
+        givenRun(taprootRun);
+        await service.processRun('run-123');
+        givenRun({ ...taprootRun, id: 'run-456' });
+        await service.processRun('run-456');
+
+        expect(externalSessionRepository.upsertSession).toHaveBeenCalledWith({
+          provider: 'taproot',
+          sessionKey: 'chat-block-1',
+          sessionId: 'pi-session-1',
+        });
+        expect(factory.create).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({ resumeSessionId: undefined }),
+        );
+        expect(factory.create).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({ resumeSessionId: 'pi-session-1' }),
+        );
+      });
     });
 
     it.each([

@@ -7,6 +7,8 @@ import { LinearWebhooksService } from './linear-webhooks.service.js';
 import { GithubWebhooksService } from './github-webhooks.service.js';
 import { LinearWebhookParserService } from './linear-webhook-parser.service.js';
 import { GithubSignatureVerifierService } from './github-signature-verifier.service.js';
+import { TaprootWebhooksService } from './taproot-webhooks.service.js';
+import { TaprootWebhookParserService } from './taproot-webhook-parser.service.js';
 
 @Module({
   imports: [RunsModule, TriggersModule, ConfigModule],
@@ -16,6 +18,8 @@ import { GithubSignatureVerifierService } from './github-signature-verifier.serv
     GithubWebhooksService,
     LinearWebhookParserService,
     GithubSignatureVerifierService,
+    TaprootWebhooksService,
+    TaprootWebhookParserService,
   ],
 })
 export class WebhooksModule {}

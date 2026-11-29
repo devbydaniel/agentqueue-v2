@@ -92,6 +92,24 @@ export interface MatrixTrigger {
   paused?: boolean;
 }
 
+export interface TaprootTrigger {
+  name: string;
+  type: 'taproot';
+  /**
+   * Taproot's base URL, e.g. the in-cluster `http://taproot.taproot.svc.cluster.local`.
+   * Activities go to `{base_url}/api/agent/chats/{chatId}/activities`.
+   */
+  base_url: string;
+  /** Shared secret Taproot signs its webhooks with (`Taproot-Signature`). */
+  signing_secret: string;
+  cwd: string;
+  /** Template vars: chatId, pageTitle, agentName, cwd. */
+  append_system_prompt?: string;
+  timeout_ms?: number;
+  /** When true, the trigger is not registered. */
+  paused?: boolean;
+}
+
 export interface WebhookFilter {
   field: string;
   equals?: string;
@@ -122,6 +140,7 @@ export interface TriggersFile {
     | TelegramTrigger
     | SlackTrigger
     | MatrixTrigger
+    | TaprootTrigger
   )[];
 }
 

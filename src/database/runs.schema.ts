@@ -7,6 +7,7 @@ export const runSources = [
   'telegram',
   'slack',
   'matrix',
+  'taproot',
   'spawned',
 ] as const;
 

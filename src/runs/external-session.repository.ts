@@ -8,7 +8,8 @@ export type ExternalSessionProvider =
   | 'linear'
   | 'telegram'
   | 'slack'
-  | 'matrix';
+  | 'matrix'
+  | 'taproot';
 
 export interface UpsertExternalSessionParams {
   provider: ExternalSessionProvider;

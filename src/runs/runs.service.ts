@@ -30,6 +30,7 @@ export interface EnqueueRunCommand {
     | 'telegram'
     | 'slack'
     | 'matrix'
+    | 'taproot'
     | 'spawned';
   triggerName?: string;
   parentRunId?: string;
@@ -80,6 +81,40 @@ export class RunsService {
    */
   steerSession(externalSessionId: string, text: string): Promise<boolean> {
     return this.runProcessorService.steerSession(externalSessionId, text);
+  }
+
+  /**
+   * Abort the session's runs that are still queued, so they never start: the
+   * rows are marked aborted (a worker skips non-waiting runs) and their
+   * queue jobs cancelled. Returns how many runs were aborted.
+   */
+  async abortWaitingSessionRuns(externalSessionId: string): Promise<number> {
+    const runs =
+      await this.runRepository.abortWaitingByExternalSessionId(
+        externalSessionId,
+      );
+    const jobIds = runs
+      .map((run) => run.queueJobId)
+      .filter((id): id is string => id !== null);
+    if (jobIds.length > 0) {
+      try {
+        await this.boss.cancel(RUNS_QUEUE_NAME, jobIds);
+      } catch (error) {
+        // The runs are already aborted, so their jobs no-op if they still run.
+        this.logger.warn('Failed to cancel queue jobs of aborted runs', {
+          error: error as Error,
+          externalSessionId,
+          jobIds,
+        });
+      }
+    }
+    if (runs.length > 0) {
+      this.logger.log('Aborted queued runs of session', {
+        externalSessionId,
+        runIds: runs.map((run) => run.id),
+      });
+    }
+    return runs.length;
   }
 
   async findTriggerNameByExternalSessionId(

@@ -419,6 +419,33 @@ describe('RunProcessorService session handling', () => {
       expect(factory.close).toHaveBeenCalledWith(session);
     });
 
+    it('reaches a run whose session is still being created via abortSession', async () => {
+      let finishCreate: () => void = () => undefined;
+      factory.create.mockReturnValue(
+        new Promise((resolve) => (finishCreate = () => resolve(session))),
+      );
+
+      const run = runSession({ externalSessionId: 'chat-1', runId: 'run-1' });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(service.abortSession('chat-1')).toBe(true);
+      finishCreate();
+
+      await expect(run).rejects.toThrow('Agent run aborted');
+      expect(session.prompt).not.toHaveBeenCalled();
+      expect(service.abortSession('chat-1')).toBe(false);
+    });
+
+    it('untracks the run when its session cannot be created', async () => {
+      factory.create.mockRejectedValue(new Error('no model'));
+
+      await expect(
+        runSession({ externalSessionId: 'chat-1', runId: 'run-1' }),
+      ).rejects.toThrow('no model');
+
+      expect(service.abortSession('chat-1')).toBe(false);
+      expect(service.abortByRunId('run-1')).toBe(false);
+    });
+
     it('stops listening for aborts once the run has finished', async () => {
       const abortController = new AbortController();
 
@@ -501,6 +528,20 @@ describe('RunProcessorService session handling', () => {
 
       await expect(service.steerSession('matrix:a', 'hi')).resolves.toBe(false);
       expect(session.steer).not.toHaveBeenCalled();
+    });
+
+    it('stops accepting steers once the run is aborted', async () => {
+      promptUntilAborted(session);
+      const run = runSession({ externalSessionId: 'taproot-chat' });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(service.abortSession('taproot-chat')).toBe(true);
+      // Before the aborted run has unwound and untracked itself.
+      const steered = service.steerSession('taproot-chat', 'hi');
+
+      await expect(steered).resolves.toBe(false);
+      expect(session.steer).not.toHaveBeenCalled();
+      await expect(run).rejects.toThrow('Agent run aborted');
     });
 
     it('does not offer runs without an externalSessionId for steering', async () => {

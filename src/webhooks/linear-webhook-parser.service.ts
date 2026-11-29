@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { isValidHexHmacSha256 } from './hmac-signature.js';
 import type { LinearEventType } from '../config/trigger-config.interface.js';
 
 export interface LinearWebhookPayload {
@@ -18,16 +18,7 @@ export interface LinearWebhookPayload {
 @Injectable()
 export class LinearWebhookParserService {
   verifySignature(rawBody: Buffer, signature: string, secret: string): boolean {
-    const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
-
-    const sigBuffer = Buffer.from(signature, 'hex');
-    const expectedBuffer = Buffer.from(expected, 'hex');
-
-    if (sigBuffer.length !== expectedBuffer.length) {
-      return false;
-    }
-
-    return timingSafeEqual(sigBuffer, expectedBuffer);
+    return isValidHexHmacSha256(rawBody, signature, secret);
   }
 
   verifyTimestamp(webhookTimestamp: number): boolean {

@@ -95,7 +95,11 @@ export class RunProcessorService {
     const bundle = this.handlerBuilder.buildForRun(run);
     const timeoutMs = this.lifecycle.resolveTimeoutMs(run);
     const abortController = new AbortController();
-    const timer = setTimeout(() => abortController.abort(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      abortController.abort();
+    }, timeoutMs);
     const resumeSessionId = await this.lifecycle.resolveResumeSessionId(
       run.externalSessionId,
     );
@@ -119,7 +123,8 @@ export class RunProcessorService {
       await this.sourceNotifier.notifySuccess(run, bundle);
     } catch (error) {
       await this.lifecycle.persistTerminalError(run, error, {
-        isTimeout: abortController.signal.aborted,
+        isTimeout: timedOut,
+        isAborted: abortController.signal.aborted && !timedOut,
         timeoutMs,
       });
       await this.sourceNotifier.notifyError(run, bundle);
@@ -135,8 +140,16 @@ export class RunProcessorService {
     this.logger.log('Running session', { cwd: params.cwd });
 
     const abortController = params.abortController ?? new AbortController();
-    const session = await this.createPiSession(params);
+    // Track before the (slow) session creation, so a stop arriving meanwhile
+    // reaches this run; the prompt is then skipped below.
     const trackKey = this.trackSession(params, abortController);
+    let session: AgentSession;
+    try {
+      session = await this.createPiSession(params);
+    } catch (error) {
+      this.untrackSession(trackKey, params.runId);
+      throw error;
+    }
     const steerable = new SteerableSession(session);
     if (params.externalSessionId) {
       this.activeSessionTracker.trackSteerable(
@@ -145,6 +158,9 @@ export class RunProcessorService {
       );
     }
     const abortSession = () => {
+      // An aborted run takes no more input: a message sent now (e.g. right
+      // after a stop) must start a new run instead of vanishing with this one.
+      steerable.close();
       session.abort().catch((error: unknown) => {
         this.logger.error('Failed to abort pi session', {
           error: error as Error,
@@ -192,10 +208,17 @@ export class RunProcessorService {
         );
       }
       abortController.signal.removeEventListener('abort', abortSession);
-      if (trackKey !== undefined) {
-        this.activeSessionTracker.untrack(trackKey, params.runId);
-      }
+      this.untrackSession(trackKey, params.runId);
       await this.piSessionFactory.close(session);
+    }
+  }
+
+  private untrackSession(
+    trackKey: string | undefined,
+    runId: string | undefined,
+  ): void {
+    if (trackKey !== undefined) {
+      this.activeSessionTracker.untrack(trackKey, runId);
     }
   }
 

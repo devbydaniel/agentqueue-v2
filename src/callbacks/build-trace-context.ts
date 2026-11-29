@@ -21,7 +21,8 @@ export function buildSessionId(run: TraceableRun): string | undefined {
     (run.source === 'linear' ||
       run.source === 'telegram' ||
       run.source === 'slack' ||
-      run.source === 'matrix') &&
+      run.source === 'matrix' ||
+      run.source === 'taproot') &&
     run.externalSessionId
   ) {
     return run.externalSessionId;

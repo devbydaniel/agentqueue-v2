@@ -1,6 +1,6 @@
 # AgentQueue v2
 
-Centralized agent orchestrator for AI agent workloads. Receives triggers (cron schedules, Linear webhooks, GitHub webhooks, Telegram webhooks), resolves a working directory, and runs a [pi](https://github.com/earendil-works/pi) SDK session against it.
+Centralized agent orchestrator for AI agent workloads. Receives triggers (cron schedules, Linear webhooks, GitHub webhooks, Telegram webhooks, Taproot chat webhooks), resolves a working directory, and runs a [pi](https://github.com/earendil-works/pi) SDK session against it.
 
 ## Architecture
 
@@ -103,6 +103,7 @@ In production, set the `DATABASE_URL` environment variable.
 | `RUN_TIMEOUT_MS` | No | Default per-run timeout in milliseconds (default: `1800000` / 30 min) |
 | `LINEAR_SIGNING_SECRET` | No | Referenced via `${VAR}` in trigger config |
 | `LINEAR_API_KEY` | No | Referenced via `${VAR}` in trigger config |
+| `TAPROOT_SIGNING_SECRET` | No | Referenced via `${VAR}` as a Taproot trigger's `signing_secret` |
 | `TELEGRAM_MAIN_BOT_TOKEN` | No | Optional example variable for Telegram trigger bot tokens |
 | `TELEGRAM_MAIN_WEBHOOK_SECRET` | No | Optional example variable for Telegram webhook secret tokens |
 
@@ -127,6 +128,7 @@ All endpoints except health and webhooks require `Authorization: Bearer <AUTH_TO
 | `GET` | `/webhooks/linear/:agentName` | Public | Linear webhook URL verification |
 | `POST` | `/webhooks/github` | Signature | Receive GitHub webhooks |
 | `POST` | `/webhooks/telegram/:botName` | Secret header | Receive Telegram bot webhooks |
+| `POST` | `/webhooks/taproot/:name` | Signature | Receive Taproot chat webhooks (`message`, `stop`) |
 
 Swagger docs are available at `/docs` when the server is running.
 
@@ -274,7 +276,7 @@ npm run db:rollback
 
 ### Trigger Config
 
-Triggers are defined in `~/.agentqueue/triggers.yaml`. Four types are supported:
+Triggers are defined in `~/.agentqueue/triggers.yaml`. Supported types: cron, Telegram, Slack, Matrix, Linear, Taproot and GitHub.
 
 #### Cron Triggers
 
@@ -434,14 +436,15 @@ for glibc only; it is loaded when a call starts.
 
 #### Steering
 
-Runs of the same external session (a Matrix thread, a Telegram chat) never run
-in parallel. When a Matrix or Telegram message arrives while its session's run
-is working, it is not queued as a new run but delivered into the running pi
-session with `steer()`: the agent sees it after its current tool calls, before
-its next model request, and carries on with it. A message that lands just as
-the agent finishes still gets a turn in the same run. If no run is accepting
-input, the message starts a new run as usual. Steering lives in memory, so it
-covers only runs in the current process.
+Runs of the same external session (a Matrix thread, a Telegram chat, a
+Taproot chat) never run in parallel. When a Matrix, Telegram or Taproot message
+arrives while its session's run is working, it is not queued as a new run but
+delivered into the running pi session with `steer()`: the agent sees it after
+its current tool calls, before its next model request, and carries on with it.
+A message that lands just as the agent finishes still gets a turn in the same
+run. An aborted run takes no more messages. If no run is accepting input, the
+message starts a new run as usual. Steering lives in memory, so it covers only
+runs in the current process.
 
 #### Linear Triggers
 
@@ -465,6 +468,66 @@ Credentials are either the Linear OAuth app's `client_id` and `client_secret`, o
 The run's shell gets the trigger's token as `LINEAR_API_KEY`, so the agent's `linear` CLI acts as the same Linear app. Subagent processes don't inherit it.
 
 For Linear-triggered runs, AgentQueue stores the incoming Linear `agentSessionId` as an internal `externalSessionId` so follow-up webhook events can resume or abort the same underlying agent session.
+
+#### Taproot Triggers
+
+Answer chats in Taproot, an outliner: a chat is a block in the outline, and
+each chat is one pi session.
+
+```yaml
+triggers:
+  - name: taproot
+    type: taproot
+    base_url: http://taproot.taproot.svc.cluster.local
+    signing_secret: ${TAPROOT_SIGNING_SECRET}
+    cwd: ~/agents/assistant
+    append_system_prompt: |
+      You are answering in Taproot chat {{chatId}} on page "{{pageTitle}}".
+    # timeout_ms: 1800000   # optional
+```
+
+Template variables: `{{chatId}}`, `{{pageTitle}}`, `{{agentName}}` (the
+trigger name), `{{cwd}}`.
+
+Taproot posts to `POST /webhooks/taproot/<name>` with a `Taproot-Signature`
+header, the hex HMAC-SHA256 of the raw body under `signing_secret`. The body
+carries `webhookTimestamp` (ms), which must be within 5 minutes of now. The
+endpoint starts runs with full shell access, so a trigger whose secret is empty
+or names an unset `${VAR}` is not registered. Answers: `200 {"ok":true}` right
+after dispatch, `401` for a missing or invalid signature or a stale timestamp,
+`404` for an unknown trigger, `400` for a malformed body.
+
+```jsonc
+// a user message; ancestors only on the chat's first message, otherwise null
+{ "action": "message", "chatId": "<chat block id>", "messageId": "…", "text": "…",
+  "page": { "id": "…", "title": "2026-11-29" },
+  "ancestors": ["Q1 hiring plan", "Senior backend role"],
+  "webhookTimestamp": 1764400000000 }
+// stop
+{ "action": "stop", "chatId": "<chat block id>", "webhookTimestamp": 1764400000000 }
+```
+
+The chat block id is the run's external session, so a follow-up resumes the
+same pi session, and a message sent while the chat's run is working is steered
+into it (see [Steering](#steering)). On the first message the prompt starts
+with the chat's place in the outline: the page title and the ancestor bullets,
+outermost first. `stop` aborts the chat's queued runs (their rows are marked
+`aborted` and their queue jobs cancelled, so they never start) and its running
+run, if any, and answers with one `stopped`; the aborted runs report nothing
+else.
+
+The run reports back to `POST {base_url}/api/agent/chats/<chatId>/activities`:
+
+| Body | When |
+|---|---|
+| `{ "type": "message", "text": "…" }` | every finished assistant message with text |
+| `` { "type": "action", "text": "bash `ls`" } `` | a tool call starts |
+| `{ "type": "done" }` | the run succeeded |
+| `{ "type": "error", "text": "…" }` | the run failed, or could not be started, other than by a stop |
+| `{ "type": "stopped" }` | after a `stop`, whether or not a run was active |
+
+A non-2xx answer or a network error is logged and the activity dropped; it is
+never retried and never fails the run.
 
 #### GitHub Triggers
 
@@ -519,7 +582,7 @@ All GitHub triggers share a single endpoint: `POST /webhooks/github`. When a web
 
 ## Robustness
 
-- **Per-run timeout:** Each run has a configurable timeout (default: 30 minutes via `RUN_TIMEOUT_MS`). Per-trigger overrides are supported via `timeout_ms` in `triggers.yaml`. When a run times out, it is marked `timed_out`. Timeouts are capped at 23 hours: pg-boss fails jobs that stay active past their expiry and allows at most 24 hours, so each job expires 15 minutes after its run's timeout and a long run is never failed by the queue.
+- **Per-run timeout:** Each run has a configurable timeout (default: 30 minutes via `RUN_TIMEOUT_MS`). Per-trigger overrides are supported via `timeout_ms` in `triggers.yaml`. When a run times out, it is marked `timed_out`; a run aborted on request (a Linear or Taproot stop, a reset, the abort endpoint, shutdown) is marked `aborted`. Timeouts are capped at 23 hours: pg-boss fails jobs that stay active past their expiry and allows at most 24 hours, so each job expires 15 minutes after its run's timeout and a long run is never failed by the queue.
 - **Startup recovery:** On boot, any `runs` rows left in `running` status (from a previous crash) are automatically marked `interrupted`. They appear in the dashboard for manual review.
 - **Graceful shutdown:** On `SIGTERM`, the queue worker aborts all in-flight sessions before the process exits.
 
@@ -533,6 +596,7 @@ Every agent run streams events to registered callback handlers:
 | **Langfuse** | Global | Sends traces to Langfuse (enabled when `LANGFUSE_SECRET_KEY` is set) |
 | **Run event** | Per-run | Persists filtered agent events for `GET /runs/:id/events` |
 | **Linear** | Per-run | Posts agent responses and errors back to Linear for Linear webhook runs |
+| **Taproot** | Per-run | Posts assistant messages, tool status, completion and errors back to the Taproot chat |
 | **Assistant message** | Per-run/internal | Captures the last assistant reply so Telegram runs can send it back to the chat |
 
 ## Project Structure
@@ -560,9 +624,10 @@ src/
 │   ├── external-session.repository.ts
 │   └── dto/
 ├── speech/                           # TTS (OpenAI), transcription (Voxtral), PCM/turn/sentence helpers
+├── taproot/                          # Posting activities back to Taproot chats
 ├── telegram/                         # Telegram API client + response delivery
 ├── triggers/                         # Cron scheduler
-└── webhooks/                         # Linear, GitHub, and Telegram webhook entrypoints/services
+└── webhooks/                         # Linear, GitHub, Taproot and Telegram webhook entrypoints/services
 ```
 
 ## Running Tests

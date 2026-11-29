@@ -10,7 +10,10 @@ import { RunCompletionNotifier } from './run-completion.notifier.js';
 import { capRunTimeoutMs, MAX_RUN_TIMEOUT_MS } from './run-timeout.js';
 
 export interface TerminalErrorContext {
+  /** The run's own timeout fired. */
   isTimeout: boolean;
+  /** The run was aborted on request (a stop, a reset, shutdown), not by its timeout. */
+  isAborted: boolean;
   timeoutMs: number;
 }
 
@@ -111,6 +114,9 @@ export class RunLifecycleService {
     if (ctx.isTimeout) {
       run.status = 'timed_out';
       run.errorMessage = `Run timed out after ${ctx.timeoutMs}ms`;
+    } else if (ctx.isAborted) {
+      run.status = 'aborted';
+      run.errorMessage = 'Run aborted';
     } else {
       run.status = 'errored';
       run.errorMessage =

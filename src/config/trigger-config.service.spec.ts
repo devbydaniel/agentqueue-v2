@@ -903,4 +903,33 @@ describe('TriggerConfigService', () => {
       ).toBeUndefined();
     });
   });
+
+  it('should load taproot triggers and look them up by name', () => {
+    mockConfigFile({
+      triggers: [
+        {
+          name: 'taproot',
+          type: 'taproot',
+          base_url: 'https://taproot.example/',
+          signing_secret: 'secret',
+          cwd: '/tmp/assistant',
+        },
+        {
+          name: 'nightly',
+          schedule: '0 3 * * *',
+          cwd: '/tmp/assistant',
+          prompt: 'run',
+        },
+      ],
+    });
+
+    service = createService();
+
+    expect(service.getTaprootTriggers()).toHaveLength(1);
+    expect(service.getTaprootTrigger('taproot')).toMatchObject({
+      base_url: 'https://taproot.example',
+      signing_secret: 'secret',
+    });
+    expect(service.getTaprootTrigger('nightly')).toBeUndefined();
+  });
 });

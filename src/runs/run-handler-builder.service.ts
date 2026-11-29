@@ -10,6 +10,10 @@ import {
   LinearCallbackHandlerFactory,
 } from '../callbacks/handlers/linear.callback-handler.js';
 import {
+  TaprootCallbackHandler,
+  TaprootCallbackHandlerFactory,
+} from '../callbacks/handlers/taproot.callback-handler.js';
+import {
   SlackStreamingCallbackHandler,
   SlackStreamingCallbackHandlerFactory,
 } from '../slack/slack-streaming.callback-handler.js';
@@ -32,6 +36,7 @@ interface SourceHandlers {
   matrixStreamingHandler: MatrixStreamingCallbackHandler | undefined;
   /** Speaks the reply into the session's live call, if one is in progress. */
   matrixCallHandler: MatrixCallCallbackHandler | undefined;
+  taprootHandler: TaprootCallbackHandler | undefined;
 }
 
 export interface RunHandlerBundle extends SourceHandlers {
@@ -53,6 +58,7 @@ export class RunHandlerBuilder {
     private readonly slackStreamingFactory: SlackStreamingCallbackHandlerFactory,
     private readonly matrixStreamingFactory: MatrixStreamingCallbackHandlerFactory,
     private readonly matrixCallFactory: MatrixCallCallbackHandlerFactory,
+    private readonly taprootFactory: TaprootCallbackHandlerFactory,
     private readonly tracingFactory: TracingEnrichmentHandlerFactory,
     private readonly runEventRepository: RunEventRepository,
   ) {}
@@ -80,6 +86,7 @@ export class RunHandlerBuilder {
       slackStreamingHandler: undefined,
       matrixStreamingHandler: undefined,
       matrixCallHandler: undefined,
+      taprootHandler: undefined,
     };
     const { externalSessionId, triggerName } = run;
     if (!externalSessionId || !triggerName) return handlers;
@@ -110,6 +117,12 @@ export class RunHandlerBuilder {
           );
         handlers.matrixCallHandler =
           this.matrixCallFactory.createForRun(externalSessionId);
+        break;
+      case 'taproot':
+        handlers.taprootHandler = this.taprootFactory.createForRun(
+          triggerName,
+          externalSessionId,
+        );
         break;
     }
     return handlers;

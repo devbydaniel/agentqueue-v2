@@ -36,6 +36,14 @@ describe('buildSessionId', () => {
     ).toBe('telegram:bot:123:main');
   });
 
+  it('should return the chat id for taproot runs', () => {
+    expect(
+      buildSessionId(
+        makeRun({ source: 'taproot', externalSessionId: 'chat-block-1' }),
+      ),
+    ).toBe('chat-block-1');
+  });
+
   it('should return parentRunId for flow child runs', () => {
     expect(
       buildSessionId(makeRun({ source: 'flow', parentRunId: 'flow-99' })),

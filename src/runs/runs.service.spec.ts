@@ -71,6 +71,7 @@ describe('RunsService', () => {
             findMany: jest.fn().mockResolvedValue([]),
             markWaitingQueueJob: jest.fn().mockResolvedValue(undefined),
             save: jest.fn().mockResolvedValue(undefined),
+            abortWaitingByExternalSessionId: jest.fn().mockResolvedValue([]),
           },
         },
         {
@@ -108,6 +109,39 @@ describe('RunsService', () => {
         'linear-session-1',
       );
       expect(result).toBe(true);
+    });
+  });
+
+  describe('abortWaitingSessionRuns', () => {
+    it('aborts the queued runs and cancels their queue jobs', async () => {
+      (
+        runRepository.abortWaitingByExternalSessionId as jest.Mock
+      ).mockResolvedValueOnce([
+        { id: 'run-1', queueJobId: 'job-1' },
+        { id: 'run-2', queueJobId: null },
+      ]);
+
+      await expect(service.abortWaitingSessionRuns('chat-1')).resolves.toBe(2);
+
+      expect(
+        runRepository.abortWaitingByExternalSessionId,
+      ).toHaveBeenCalledWith('chat-1');
+      expect(mockBoss.cancel).toHaveBeenCalledWith('runs', ['job-1']);
+    });
+
+    it('cancels nothing when no run is queued', async () => {
+      await expect(service.abortWaitingSessionRuns('chat-1')).resolves.toBe(0);
+
+      expect(mockBoss.cancel).not.toHaveBeenCalled();
+    });
+
+    it('still reports the aborted runs when cancelling their jobs fails', async () => {
+      (
+        runRepository.abortWaitingByExternalSessionId as jest.Mock
+      ).mockResolvedValueOnce([{ id: 'run-1', queueJobId: 'job-1' }]);
+      mockBoss.cancel.mockRejectedValueOnce(new Error('queue down'));
+
+      await expect(service.abortWaitingSessionRuns('chat-1')).resolves.toBe(1);
     });
   });
 
