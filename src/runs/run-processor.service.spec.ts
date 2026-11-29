@@ -642,6 +642,19 @@ describe('RunProcessorService', () => {
         expect(taproot.emitDone).not.toHaveBeenCalled();
       });
 
+      it('sends no error to Telegram (a reset during the run)', async () => {
+        givenRun(telegramRun);
+        givenPromptRunsUntilAborted();
+
+        await endWhileRunning(() =>
+          service.stopSession('telegram:bot:123:main'),
+        );
+
+        expect(telegramService.emitRunError).not.toHaveBeenCalled();
+        expect(telegramService.emitRunResponse).not.toHaveBeenCalled();
+        expect(saved.at(-1)?.status).toBe('aborted');
+      });
+
       it('suppresses only the stopped run: the next run reports its error', async () => {
         const linear = sourceHandler('linear');
         linearFactory.createForRun.mockReturnValue(linear);
@@ -672,7 +685,7 @@ describe('RunProcessorService', () => {
         );
       });
 
-      it('still posts the error for a session aborted without a stop (e.g. a reset)', async () => {
+      it('still posts the error for a session aborted without a stop', async () => {
         givenRun(telegramRun);
         givenPromptRunsUntilAborted();
 

@@ -337,7 +337,8 @@ inline shell expression. It does **not** apply to Linear or Telegram triggers.
 Telegram triggers route inbound bot messages by `bot_name` and sender `user_id`.
 Each accepted chat (and each topic in a threaded chat) keeps a persistent agent
 session that never expires. Send `/reset` or press the "new session" button to
-start a fresh one. A message sent while the chat's run is still working is
+start a fresh one; a run still working is stopped, and the reset reply is its
+last word (no error follows). A message sent while the chat's run is still working is
 steered into that run (see [Steering](#steering)) and marked with 👀.
 
 ```yaml
