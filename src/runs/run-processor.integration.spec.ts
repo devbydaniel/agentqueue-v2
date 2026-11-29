@@ -1,5 +1,9 @@
 /* eslint-disable sonarjs/publicly-writable-directories */
-import { getTestDb, truncateAll } from '../../test/integration/db.js';
+import {
+  getTestDb,
+  truncateAll,
+  closeTestDb,
+} from '../../test/integration/db.js';
 import { RunRepository } from './run.repository.js';
 
 /**
@@ -23,6 +27,10 @@ describe('RunProcessor lifecycle (integration)', () => {
 
   beforeEach(async () => {
     await truncateAll();
+  });
+
+  afterAll(async () => {
+    await closeTestDb();
   });
 
   it('should support the full enqueue → running → succeeded lifecycle', async () => {
