@@ -369,13 +369,13 @@ describe('RunProcessorService session handling', () => {
       expect(session.abort).toHaveBeenCalledTimes(1);
     });
 
-    it('aborts the session via abortSession with the external session id', async () => {
+    it('stops the session via stopSession with the external session id', async () => {
       promptUntilAborted(session);
 
       const run = runSession({ externalSessionId: 'linear-1', runId: 'run-1' });
       await new Promise((resolve) => setImmediate(resolve));
 
-      expect(service.abortSession('linear-1')).toBe(true);
+      expect(service.stopSession('linear-1')).toBe(true);
       await expect(run).rejects.toThrow('Agent run aborted');
     });
 
@@ -419,7 +419,7 @@ describe('RunProcessorService session handling', () => {
       expect(factory.close).toHaveBeenCalledWith(session);
     });
 
-    it('reaches a run whose session is still being created via abortSession', async () => {
+    it('reaches a run whose session is still being created via stopSession', async () => {
       let finishCreate: () => void = () => undefined;
       factory.create.mockReturnValue(
         new Promise((resolve) => (finishCreate = () => resolve(session))),
@@ -427,12 +427,12 @@ describe('RunProcessorService session handling', () => {
 
       const run = runSession({ externalSessionId: 'chat-1', runId: 'run-1' });
       await new Promise((resolve) => setImmediate(resolve));
-      expect(service.abortSession('chat-1')).toBe(true);
+      expect(service.stopSession('chat-1')).toBe(true);
       finishCreate();
 
       await expect(run).rejects.toThrow('Agent run aborted');
       expect(session.prompt).not.toHaveBeenCalled();
-      expect(service.abortSession('chat-1')).toBe(false);
+      expect(service.stopSession('chat-1')).toBe(false);
     });
 
     it('untracks the run when its session cannot be created', async () => {
@@ -442,7 +442,7 @@ describe('RunProcessorService session handling', () => {
         runSession({ externalSessionId: 'chat-1', runId: 'run-1' }),
       ).rejects.toThrow('no model');
 
-      expect(service.abortSession('chat-1')).toBe(false);
+      expect(service.stopSession('chat-1')).toBe(false);
       expect(service.abortByRunId('run-1')).toBe(false);
     });
 
@@ -535,7 +535,7 @@ describe('RunProcessorService session handling', () => {
       const run = runSession({ externalSessionId: 'taproot-chat' });
       await new Promise((resolve) => setImmediate(resolve));
 
-      expect(service.abortSession('taproot-chat')).toBe(true);
+      expect(service.stopSession('taproot-chat')).toBe(true);
       // Before the aborted run has unwound and untracked itself.
       const steered = service.steerSession('taproot-chat', 'hi');
 

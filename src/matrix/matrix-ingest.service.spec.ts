@@ -30,7 +30,6 @@ describe('MatrixIngestService', () => {
   let cwd: string;
   let runsService: {
     enqueue: jest.Mock;
-    abortSession: jest.Mock;
     steerSession: jest.Mock;
   };
   let sessions: {
@@ -60,7 +59,6 @@ describe('MatrixIngestService', () => {
     };
     runsService = {
       enqueue: jest.fn().mockResolvedValue({ runId: 'r1' }),
-      abortSession: jest.fn(),
       steerSession: jest.fn().mockResolvedValue(false),
     };
     sessions = {

@@ -35,7 +35,7 @@ describe('LinearWebhooksService', () => {
   let runsService: jest.Mocked<
     Pick<
       RunsService,
-      'enqueue' | 'stopSession' | 'findTriggerNameByExternalSessionId'
+      'enqueue' | 'stopSessionRuns' | 'findTriggerNameByExternalSessionId'
     >
   >;
   let tmpDir: string;
@@ -112,7 +112,9 @@ describe('LinearWebhooksService', () => {
       enqueue: jest
         .fn()
         .mockResolvedValue({ runId: 'run-1', status: 'waiting' }),
-      stopSession: jest.fn().mockReturnValue(true),
+      stopSessionRuns: jest
+        .fn()
+        .mockResolvedValue({ cancelled: 0, stopped: true }),
       findTriggerNameByExternalSessionId: jest.fn().mockResolvedValue(null),
     };
 
@@ -367,13 +369,13 @@ describe('LinearWebhooksService', () => {
       return trigger;
     }
 
-    it('stops the session and posts only the stop response', async () => {
+    it('stops the running run and posts only the stop response', async () => {
       const trigger = givenStopSignal();
 
       service.handleWebhook(makeParams());
       await flush();
 
-      expect(runsService.stopSession).toHaveBeenCalledWith('session-1');
+      expect(runsService.stopSessionRuns).toHaveBeenCalledWith('session-1');
       expect(linearAuthService.activityClient).toHaveBeenCalledWith(trigger);
       expect(postedActivities()).toEqual([
         { type: 'response', body: 'Agent stopped by user request.' },
@@ -381,9 +383,43 @@ describe('LinearWebhooksService', () => {
       expect(runsService.enqueue).not.toHaveBeenCalled();
     });
 
-    it('says so when no session was running', async () => {
+    it('answers stopped when it only cancelled queued runs', async () => {
       givenStopSignal();
-      runsService.stopSession.mockReturnValue(false);
+      runsService.stopSessionRuns.mockResolvedValue({
+        cancelled: 2,
+        stopped: false,
+      });
+
+      service.handleWebhook(makeParams());
+      await flush();
+
+      expect(runsService.stopSessionRuns).toHaveBeenCalledWith('session-1');
+      expect(postedActivities()).toEqual([
+        { type: 'response', body: 'Agent stopped by user request.' },
+      ]);
+    });
+
+    it('answers stopped when it cancelled queued runs and stopped the running one', async () => {
+      givenStopSignal();
+      runsService.stopSessionRuns.mockResolvedValue({
+        cancelled: 1,
+        stopped: true,
+      });
+
+      service.handleWebhook(makeParams());
+      await flush();
+
+      expect(postedActivities()).toEqual([
+        { type: 'response', body: 'Agent stopped by user request.' },
+      ]);
+    });
+
+    it('says so when the session had no run to stop', async () => {
+      givenStopSignal();
+      runsService.stopSessionRuns.mockResolvedValue({
+        cancelled: 0,
+        stopped: false,
+      });
 
       service.handleWebhook(makeParams());
       await flush();
@@ -409,7 +445,7 @@ describe('LinearWebhooksService', () => {
       await flush();
 
       expect(runsService.enqueue).not.toHaveBeenCalled();
-      expect(runsService.stopSession).not.toHaveBeenCalled();
+      expect(runsService.stopSessionRuns).not.toHaveBeenCalled();
     });
   });
 });

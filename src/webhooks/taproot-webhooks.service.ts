@@ -92,24 +92,14 @@ export class TaprootWebhooksService {
 
   /**
    * Abort the chat's queued runs so they never start, then its running run,
-   * and post one `stopped`. The running run is stopped, so it reports neither
-   * `error` nor `done` when it unwinds; queued runs never report anything.
-   *
-   * Queued runs go first: a run the worker claims meanwhile is tracked before
-   * its pi session is created, so the abort below still reaches it.
+   * and post one `stopped`, whether or not there was a run. The running run
+   * is stopped, so it reports neither `error` nor `done` when it unwinds;
+   * queued runs never report anything.
    */
   private async stop(trigger: TaprootTrigger, chatId: string): Promise<void> {
-    let cancelled = 0;
-    try {
-      cancelled = await this.runsService.abortWaitingSessionRuns(chatId);
-    } catch (error) {
-      this.logger.error('Failed to abort queued runs of a Taproot chat', {
-        error: error as Error,
-        chatId,
-      });
-    }
-    const aborted = this.runsService.stopSession(chatId);
-    this.logger.log('Stopped Taproot chat', { chatId, aborted, cancelled });
+    const { cancelled, stopped } =
+      await this.runsService.stopSessionRuns(chatId);
+    this.logger.log('Stopped Taproot chat', { chatId, stopped, cancelled });
     await this.taprootService.postActivity(trigger, chatId, {
       type: 'stopped',
     });

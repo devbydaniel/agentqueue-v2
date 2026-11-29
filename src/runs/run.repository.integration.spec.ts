@@ -99,6 +99,27 @@ describe('RunRepository (integration)', () => {
       expect((await repo.findById(otherChat.id))?.status).toBe('waiting');
     });
 
+    it('should tell whether a session has a queued or working run', async () => {
+      const session = { ...baseCommand, externalSessionId: 'thread-1' };
+      const run = await repo.create(session);
+      await repo.create({ ...baseCommand, externalSessionId: 'thread-2' });
+
+      expect(await repo.hasUnfinishedByExternalSessionId('thread-1')).toBe(
+        true,
+      );
+      await repo.save({ ...run, status: 'running' });
+      expect(await repo.hasUnfinishedByExternalSessionId('thread-1')).toBe(
+        true,
+      );
+      await repo.save({ ...run, status: 'succeeded' });
+      expect(await repo.hasUnfinishedByExternalSessionId('thread-1')).toBe(
+        false,
+      );
+      expect(await repo.hasUnfinishedByExternalSessionId('unknown')).toBe(
+        false,
+      );
+    });
+
     it('should truncate promptPreview to 500 chars', async () => {
       const longPrompt = 'A'.repeat(600);
       const run = await repo.create({ ...baseCommand, prompt: longPrompt });

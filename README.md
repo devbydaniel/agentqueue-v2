@@ -337,7 +337,8 @@ inline shell expression. It does **not** apply to Linear or Telegram triggers.
 Telegram triggers route inbound bot messages by `bot_name` and sender `user_id`.
 Each accepted chat (and each topic in a threaded chat) keeps a persistent agent
 session that never expires. Send `/reset` or press the "new session" button to
-start a fresh one. A message sent while the chat's run is still working is
+start a fresh one; queued runs are cancelled and a run still working is
+stopped, so the reset reply is the last word (no error or late reply follows). A message sent while the chat's run is still working is
 steered into that run (see [Steering](#steering)) and marked with 👀.
 
 ```yaml
@@ -467,7 +468,7 @@ Credentials are either the Linear OAuth app's `client_id` and `client_secret`, o
 
 The run's shell gets the trigger's token as `LINEAR_API_KEY`, so the agent's `linear` CLI acts as the same Linear app. Subagent processes don't inherit it.
 
-For Linear-triggered runs, AgentQueue stores the incoming Linear `agentSessionId` as an internal `externalSessionId` so follow-up webhook events can resume or abort the same underlying agent session. A stop signal aborts the session's running run and answers with one `response` ("Agent stopped by user request."); the stopped run posts no `error`. Runs that fail or time out still post their `error`.
+For Linear-triggered runs, AgentQueue stores the incoming Linear `agentSessionId` as an internal `externalSessionId` so follow-up webhook events can resume or abort the same underlying agent session. A stop signal aborts the session's queued runs, so they never start, then its running run, and answers with one `response`: "Agent stopped by user request." if it cancelled or stopped anything, otherwise "No active session found to stop.". The stopped runs post no `error`. Runs that fail or time out still post their `error`.
 
 #### Taproot Triggers
 

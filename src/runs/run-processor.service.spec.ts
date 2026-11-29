@@ -348,7 +348,7 @@ describe('RunProcessorService', () => {
 
       const processing = service.processRun('run-123');
       await new Promise((resolve) => setImmediate(resolve));
-      expect(service.abortSession('chat-1')).toBe(true);
+      expect(service.stopSession('chat-1')).toBe(true);
 
       await expect(processing).rejects.toThrow('Agent run aborted');
       expect(saved.at(-1)?.status).toBe('aborted');
@@ -642,6 +642,35 @@ describe('RunProcessorService', () => {
         expect(taproot.emitDone).not.toHaveBeenCalled();
       });
 
+      it('sends no error to Telegram (a reset during the run)', async () => {
+        givenRun(telegramRun);
+        givenPromptRunsUntilAborted();
+
+        await endWhileRunning(() =>
+          service.stopSession('telegram:bot:123:main'),
+        );
+
+        expect(telegramService.emitRunError).not.toHaveBeenCalled();
+        expect(telegramService.emitRunResponse).not.toHaveBeenCalled();
+        expect(saved.at(-1)?.status).toBe('aborted');
+      });
+
+      it('posts no error into the Slack thread (a reset during the run)', async () => {
+        const slack = sourceHandler('slack');
+        slackFactory.createForRun.mockReturnValue(slack);
+        givenRun({
+          source: 'slack',
+          externalSessionId: 'slack:bot:D1:1.2',
+          triggerName: 'slack-assistant',
+        });
+        givenPromptRunsUntilAborted();
+
+        await endWhileRunning(() => service.stopSession('slack:bot:D1:1.2'));
+
+        expect(slack.emitError).not.toHaveBeenCalled();
+        expect(slack.finalize).not.toHaveBeenCalled();
+      });
+
       it('suppresses only the stopped run: the next run reports its error', async () => {
         const linear = sourceHandler('linear');
         linearFactory.createForRun.mockReturnValue(linear);
@@ -672,13 +701,11 @@ describe('RunProcessorService', () => {
         );
       });
 
-      it('still posts the error for a session aborted without a stop (e.g. a reset)', async () => {
+      it('still posts the error for a run aborted without a stop (abort endpoint)', async () => {
         givenRun(telegramRun);
         givenPromptRunsUntilAborted();
 
-        await endWhileRunning(() =>
-          service.abortSession('telegram:bot:123:main'),
-        );
+        await endWhileRunning(() => service.abortByRunId('run-123'));
 
         expect(telegramService.emitRunError).toHaveBeenCalledWith(
           'daniel-assistant',
