@@ -1,4 +1,4 @@
-import { formatToolStatus } from './matrix-tool-status.js';
+import { describeToolCall, formatToolStatus } from './matrix-tool-status.js';
 
 describe('formatToolStatus', () => {
   it('shows the most telling argument as code', () => {
@@ -30,5 +30,12 @@ describe('formatToolStatus', () => {
     );
     const status = formatToolStatus('bash', { command: 'x'.repeat(200) });
     expect(status).toBe(`🔧 bash \`${'x'.repeat(79)}…\``);
+  });
+});
+
+describe('describeToolCall', () => {
+  it('is the status without the tool emoji', () => {
+    expect(describeToolCall('bash', { command: 'ls' })).toBe('bash `ls`');
+    expect(describeToolCall('custom', {})).toBe('custom');
   });
 });

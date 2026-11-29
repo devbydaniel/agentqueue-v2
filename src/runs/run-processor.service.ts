@@ -95,7 +95,11 @@ export class RunProcessorService {
     const bundle = this.handlerBuilder.buildForRun(run);
     const timeoutMs = this.lifecycle.resolveTimeoutMs(run);
     const abortController = new AbortController();
-    const timer = setTimeout(() => abortController.abort(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      abortController.abort();
+    }, timeoutMs);
     const resumeSessionId = await this.lifecycle.resolveResumeSessionId(
       run.externalSessionId,
     );
@@ -119,7 +123,8 @@ export class RunProcessorService {
       await this.sourceNotifier.notifySuccess(run, bundle);
     } catch (error) {
       await this.lifecycle.persistTerminalError(run, error, {
-        isTimeout: abortController.signal.aborted,
+        isTimeout: timedOut,
+        isAborted: abortController.signal.aborted && !timedOut,
         timeoutMs,
       });
       await this.sourceNotifier.notifyError(run, bundle);
@@ -145,6 +150,9 @@ export class RunProcessorService {
       );
     }
     const abortSession = () => {
+      // An aborted run takes no more input: a message sent now (e.g. right
+      // after a stop) must start a new run instead of vanishing with this one.
+      steerable.close();
       session.abort().catch((error: unknown) => {
         this.logger.error('Failed to abort pi session', {
           error: error as Error,

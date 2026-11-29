@@ -503,6 +503,20 @@ describe('RunProcessorService session handling', () => {
       expect(session.steer).not.toHaveBeenCalled();
     });
 
+    it('stops accepting steers once the run is aborted', async () => {
+      promptUntilAborted(session);
+      const run = runSession({ externalSessionId: 'taproot-chat' });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(service.abortSession('taproot-chat')).toBe(true);
+      // Before the aborted run has unwound and untracked itself.
+      const steered = service.steerSession('taproot-chat', 'hi');
+
+      await expect(steered).resolves.toBe(false);
+      expect(session.steer).not.toHaveBeenCalled();
+      await expect(run).rejects.toThrow('Agent run aborted');
+    });
+
     it('does not offer runs without an externalSessionId for steering', async () => {
       promptUntilAborted(session);
       const run = runSession({ runId: 'run-1' });

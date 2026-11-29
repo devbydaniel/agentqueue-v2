@@ -18,18 +18,23 @@ const DETAIL_KEYS = [
  * tool runs.
  */
 export function formatToolStatus(toolName: string, args: unknown): string {
+  return `🔧 ${describeToolCall(toolName, args)}`;
+}
+
+/** The tool call as one line of markdown, e.g. bash `ls src/`. */
+export function describeToolCall(toolName: string, args: unknown): string {
   const detail = toolDetail(args);
-  if (!detail) return `🔧 ${toolName}`;
-  return `🔧 ${toolName} \`${detail.replaceAll('`', "'")}\``;
+  if (!detail) return toolName;
+  return `${toolName} \`${detail.replaceAll('`', "'")}\``;
 }
 
 function toolDetail(args: unknown): string {
   if (!args || typeof args !== 'object') return '';
-  const record = args as Record<string, unknown>;
-  const key = DETAIL_KEYS.find((k) => typeof record[k] === 'string');
+  const fields = new Map<string, unknown>(Object.entries(args));
+  const key = DETAIL_KEYS.find((k) => typeof fields.get(k) === 'string');
   const value = key
-    ? (record[key] as string)
-    : Object.values(record).find((v): v is string => typeof v === 'string');
+    ? (fields.get(key) as string)
+    : [...fields.values()].find((v): v is string => typeof v === 'string');
   if (!value) return '';
   const [firstLine = '', ...more] = value.trim().split('\n');
   const oneLine = firstLine

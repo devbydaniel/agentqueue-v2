@@ -64,6 +64,20 @@ describe('RunRepository (integration)', () => {
       expect(run.appendSystemPrompt).toBe('Be thorough.');
     });
 
+    it('should store taproot runs keyed by their chat', async () => {
+      const run = await repo.create({
+        ...baseCommand,
+        source: 'taproot',
+        triggerName: 'taproot',
+        externalSessionId: 'chat-block-1',
+      });
+
+      expect(run.source).toBe('taproot');
+      expect(
+        await repo.findTriggerNameByExternalSessionId('chat-block-1'),
+      ).toBe('taproot');
+    });
+
     it('should truncate promptPreview to 500 chars', async () => {
       const longPrompt = 'A'.repeat(600);
       const run = await repo.create({ ...baseCommand, prompt: longPrompt });

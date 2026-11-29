@@ -1,11 +1,13 @@
 import { WebhooksController } from './webhooks.controller.js';
 import type { LinearWebhooksService } from './linear-webhooks.service.js';
 import type { GithubWebhooksService } from './github-webhooks.service.js';
+import type { TaprootWebhooksService } from './taproot-webhooks.service.js';
 
 describe('WebhooksController', () => {
   let controller: WebhooksController;
   let linearWebhooksService: jest.Mocked<LinearWebhooksService>;
   let githubWebhooksService: jest.Mocked<GithubWebhooksService>;
+  let taprootWebhooksService: jest.Mocked<TaprootWebhooksService>;
 
   beforeEach(() => {
     linearWebhooksService = {
@@ -16,9 +18,14 @@ describe('WebhooksController', () => {
       handleWebhook: jest.fn().mockReturnValue({ triggered: 1 }),
     } as unknown as jest.Mocked<GithubWebhooksService>;
 
+    taprootWebhooksService = {
+      handleWebhook: jest.fn(),
+    } as unknown as jest.Mocked<TaprootWebhooksService>;
+
     controller = new WebhooksController(
       linearWebhooksService,
       githubWebhooksService,
+      taprootWebhooksService,
     );
   });
 
@@ -45,6 +52,24 @@ describe('WebhooksController', () => {
       signatureHeader: 'sig',
       timestampHeader: '123',
       body: { hello: 'world' },
+    });
+  });
+
+  it('should delegate Taproot webhooks and answer ok', () => {
+    const req = {
+      rawBody: Buffer.from('{"action":"stop"}'),
+      headers: { 'taproot-signature': 'sig' },
+      body: { action: 'stop' },
+    };
+
+    const result = controller.handleTaprootWebhook('taproot', req);
+
+    expect(result).toEqual({ ok: true });
+    expect(taprootWebhooksService.handleWebhook).toHaveBeenCalledWith({
+      triggerName: 'taproot',
+      rawBody: req.rawBody,
+      signatureHeader: 'sig',
+      body: { action: 'stop' },
     });
   });
 

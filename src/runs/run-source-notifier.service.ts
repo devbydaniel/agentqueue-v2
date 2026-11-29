@@ -4,6 +4,7 @@ import type { AssistantMessageCallbackHandler } from '../callbacks/handlers/assi
 import type { LinearCallbackHandler } from '../callbacks/handlers/linear.callback-handler.js';
 import type { SlackStreamingCallbackHandler } from '../slack/slack-streaming.callback-handler.js';
 import type { MatrixStreamingCallbackHandler } from '../matrix/matrix-streaming.callback-handler.js';
+import type { TaprootCallbackHandler } from '../callbacks/handlers/taproot.callback-handler.js';
 import { TelegramService } from '../telegram/telegram.service.js';
 
 export interface SuccessNotificationContext {
@@ -11,12 +12,14 @@ export interface SuccessNotificationContext {
   assistantMessageHandler: AssistantMessageCallbackHandler | undefined;
   slackStreamingHandler: SlackStreamingCallbackHandler | undefined;
   matrixStreamingHandler: MatrixStreamingCallbackHandler | undefined;
+  taprootHandler: TaprootCallbackHandler | undefined;
 }
 
 export interface ErrorNotificationContext {
   linearHandler: LinearCallbackHandler | undefined;
   slackStreamingHandler: SlackStreamingCallbackHandler | undefined;
   matrixStreamingHandler: MatrixStreamingCallbackHandler | undefined;
+  taprootHandler: TaprootCallbackHandler | undefined;
 }
 
 @Injectable()
@@ -34,6 +37,7 @@ export class RunSourceNotifier {
       assistantMessageHandler,
       slackStreamingHandler,
       matrixStreamingHandler,
+      taprootHandler,
     } = ctx;
 
     if (linearHandler) {
@@ -65,11 +69,21 @@ export class RunSourceNotifier {
         matrixStreamingHandler.finalize(),
       );
     }
+
+    if (taprootHandler) {
+      await this.emitSafe('Failed to emit completion to Taproot', () =>
+        taprootHandler.emitDone(),
+      );
+    }
   }
 
   async notifyError(run: Run, ctx: ErrorNotificationContext): Promise<void> {
-    const { linearHandler, slackStreamingHandler, matrixStreamingHandler } =
-      ctx;
+    const {
+      linearHandler,
+      slackStreamingHandler,
+      matrixStreamingHandler,
+      taprootHandler,
+    } = ctx;
 
     if (linearHandler) {
       await this.emitSafe('Failed to emit error to Linear', () =>
@@ -96,6 +110,12 @@ export class RunSourceNotifier {
     if (matrixStreamingHandler) {
       await this.emitSafe('Failed to emit Matrix reply', () =>
         matrixStreamingHandler.emitError(run.errorMessage!),
+      );
+    }
+
+    if (taprootHandler) {
+      await this.emitSafe('Failed to emit error to Taproot', () =>
+        taprootHandler.emitError(run.errorMessage ?? 'The run failed.'),
       );
     }
   }

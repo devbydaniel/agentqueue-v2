@@ -9,6 +9,7 @@ import type {
   LinearTrigger,
   MatrixTrigger,
   SlackTrigger,
+  TaprootTrigger,
   TelegramTrigger,
   TriggersFile,
 } from './trigger-config.interface.js';
@@ -21,6 +22,7 @@ import { parseGithubTriggers } from './trigger-parsers/github.parser.js';
 import { parseTelegramTriggers } from './trigger-parsers/telegram.parser.js';
 import { parseSlackTriggers } from './trigger-parsers/slack.parser.js';
 import { parseMatrixTriggers } from './trigger-parsers/matrix.parser.js';
+import { parseTaprootTriggers } from './trigger-parsers/taproot.parser.js';
 
 interface LoadedTriggers {
   cron: CronTrigger[];
@@ -29,6 +31,7 @@ interface LoadedTriggers {
   telegram: TelegramTrigger[];
   slack: SlackTrigger[];
   matrix: MatrixTrigger[];
+  taproot: TaprootTrigger[];
 }
 
 const EMPTY_TRIGGERS: LoadedTriggers = {
@@ -38,6 +41,7 @@ const EMPTY_TRIGGERS: LoadedTriggers = {
   telegram: [],
   slack: [],
   matrix: [],
+  taproot: [],
 };
 
 @Injectable()
@@ -50,6 +54,7 @@ export class TriggerConfigService implements OnModuleInit {
   private telegramTriggers: TelegramTrigger[] = [];
   private slackTriggers: SlackTrigger[] = [];
   private matrixTriggers: MatrixTrigger[] = [];
+  private taprootTriggers: TaprootTrigger[] = [];
 
   onModuleInit(): void {
     const result = this.loadTriggers();
@@ -59,6 +64,7 @@ export class TriggerConfigService implements OnModuleInit {
     this.telegramTriggers = result.telegram;
     this.slackTriggers = result.slack;
     this.matrixTriggers = result.matrix;
+    this.taprootTriggers = result.taproot;
   }
 
   getCronTriggers(): CronTrigger[] {
@@ -141,6 +147,15 @@ export class TriggerConfigService implements OnModuleInit {
     return this.matrixTriggers.filter((t) => t.bot_name === botName);
   }
 
+  getTaprootTriggers(): TaprootTrigger[] {
+    return this.taprootTriggers;
+  }
+
+  /** The Taproot trigger behind the webhook route `/webhooks/taproot/:name`. */
+  getTaprootTrigger(name: string): TaprootTrigger | undefined {
+    return this.taprootTriggers.find((t) => t.name === name);
+  }
+
   getConfigPath(): string {
     return path.join(os.homedir(), '.agentqueue', 'triggers.yaml');
   }
@@ -186,6 +201,7 @@ export class TriggerConfigService implements OnModuleInit {
         telegram: parseTelegramTriggers(raw, this.logger),
         slack: parseSlackTriggers(raw, this.logger),
         matrix: parseMatrixTriggers(raw, this.logger),
+        taproot: parseTaprootTriggers(raw, this.logger),
       };
 
       for (const type of Object.keys(result) as (keyof LoadedTriggers)[]) {

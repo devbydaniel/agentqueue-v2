@@ -3,6 +3,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { HealthModule } from './health/health.module.js';
 import { ConfigModule } from './config/config.module.js';
 import { LinearModule } from './linear/linear.module.js';
+import { TaprootModule } from './taproot/taproot.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { QueueModule } from './queue/queue.module.js';
 import { RunsModule } from './runs/runs.module.js';
@@ -18,6 +19,7 @@ import { MatrixListenerModule } from './matrix/matrix-listener.module.js';
     AuthModule,
     ConfigModule,
     LinearModule,
+    TaprootModule,
     DatabaseModule,
     QueueModule,
     HealthModule,

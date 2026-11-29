@@ -30,6 +30,7 @@ export interface EnqueueRunCommand {
     | 'telegram'
     | 'slack'
     | 'matrix'
+    | 'taproot'
     | 'spawned';
   triggerName?: string;
   parentRunId?: string;
