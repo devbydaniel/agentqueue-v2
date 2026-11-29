@@ -78,6 +78,27 @@ describe('RunRepository (integration)', () => {
       ).toBe('taproot');
     });
 
+    it('should abort only the waiting runs of a session', async () => {
+      const session = { ...baseCommand, externalSessionId: 'chat-1' };
+      const waiting = await repo.create(session);
+      await repo.markWaitingQueueJob(waiting.id, 'job-1');
+      const running = await repo.create(session);
+      await repo.save({ ...running, status: 'running' });
+      const otherChat = await repo.create({
+        ...baseCommand,
+        externalSessionId: 'chat-2',
+      });
+
+      const aborted = await repo.abortWaitingByExternalSessionId('chat-1');
+
+      expect(aborted).toEqual([{ id: waiting.id, queueJobId: 'job-1' }]);
+      const stored = await repo.findById(waiting.id);
+      expect(stored?.status).toBe('aborted');
+      expect(stored?.completedAt).toBeInstanceOf(Date);
+      expect((await repo.findById(running.id))?.status).toBe('running');
+      expect((await repo.findById(otherChat.id))?.status).toBe('waiting');
+    });
+
     it('should truncate promptPreview to 500 chars', async () => {
       const longPrompt = 'A'.repeat(600);
       const run = await repo.create({ ...baseCommand, prompt: longPrompt });

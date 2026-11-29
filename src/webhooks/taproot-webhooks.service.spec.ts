@@ -39,7 +39,10 @@ describe('TaprootWebhooksService', () => {
   let taprootService: TaprootService;
   let trigger: TaprootTrigger;
   let runsService: jest.Mocked<
-    Pick<RunsService, 'enqueue' | 'steerSession' | 'abortSession'>
+    Pick<
+      RunsService,
+      'enqueue' | 'steerSession' | 'abortSession' | 'abortWaitingSessionRuns'
+    >
   >;
   let fetchMock: jest.SpyInstance;
   let tmpDir: string;
@@ -102,6 +105,7 @@ describe('TaprootWebhooksService', () => {
         .mockResolvedValue({ runId: 'run-1', status: 'waiting' }),
       steerSession: jest.fn().mockResolvedValue(false),
       abortSession: jest.fn().mockReturnValue(false),
+      abortWaitingSessionRuns: jest.fn().mockResolvedValue(0),
     };
     fetchMock = jest
       .spyOn(global, 'fetch')
@@ -306,6 +310,39 @@ describe('TaprootWebhooksService', () => {
         { type: 'stopped' },
         { type: 'error', text: 'boom' },
       ]);
+    });
+
+    it('aborts queued runs before the running run, and posts one stopped', async () => {
+      const order: string[] = [];
+      runsService.abortWaitingSessionRuns.mockImplementation(() => {
+        order.push('queued');
+        return Promise.resolve(2);
+      });
+      runsService.abortSession.mockImplementation(() => {
+        order.push('running');
+        return false;
+      });
+
+      service.handleWebhook(signed(stopBody()));
+      await flush();
+
+      expect(runsService.abortWaitingSessionRuns).toHaveBeenCalledWith(
+        'chat-1',
+      );
+      expect(order).toEqual(['queued', 'running']);
+      expect(posted()).toEqual([{ type: 'stopped' }]);
+    });
+
+    it('still stops the running run and posts stopped when aborting queued runs fails', async () => {
+      runsService.abortWaitingSessionRuns.mockRejectedValue(new Error('db'));
+      runsService.abortSession.mockReturnValue(true);
+
+      service.handleWebhook(signed(stopBody()));
+      await flush();
+      await runHandler().emitError('Run aborted');
+
+      expect(runsService.abortSession).toHaveBeenCalledWith('chat-1');
+      expect(posted()).toEqual([{ type: 'stopped' }]);
     });
 
     it('suppresses only the aborted run: the next run reports again', async () => {

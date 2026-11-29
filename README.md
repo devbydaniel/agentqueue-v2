@@ -511,8 +511,10 @@ The chat block id is the run's external session, so a follow-up resumes the
 same pi session, and a message sent while the chat's run is working is steered
 into it (see [Steering](#steering)). On the first message the prompt starts
 with the chat's place in the outline: the page title and the ancestor bullets,
-outermost first. `stop` aborts the chat's running run, if any, and answers
-with one `stopped`; the aborted run reports nothing else.
+outermost first. `stop` aborts the chat's queued runs (their rows are marked
+`aborted` and their queue jobs cancelled, so they never start) and its running
+run, if any, and answers with one `stopped`; the aborted runs report nothing
+else.
 
 The run reports back to `POST {base_url}/api/agent/chats/<chatId>/activities`:
 
