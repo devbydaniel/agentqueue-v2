@@ -21,11 +21,6 @@ const MAX_LOGGED_BODY_CHARS = 500;
 /** One chat's view of Taproot, handed to the run's callback handler. */
 export interface TaprootChatClient {
   post(activity: TaprootActivity): Promise<void>;
-  /**
-   * Whether a stop aborted this chat's run, so its own outcome must not be
-   * reported. True at most once per stop.
-   */
-  consumeStop(): boolean;
 }
 
 /**
@@ -36,22 +31,11 @@ export interface TaprootChatClient {
 @Injectable()
 export class TaprootService {
   private readonly logger = new Logger(TaprootService.name);
-  /** Chats whose running run was aborted by a stop and has not finished yet. */
-  private readonly stoppedChats = new Set<string>();
 
   chatClient(trigger: TaprootTrigger, chatId: string): TaprootChatClient {
     return {
       post: (activity) => this.postActivity(trigger, chatId, activity),
-      consumeStop: () => this.stoppedChats.delete(chatId),
     };
-  }
-
-  /**
-   * Record that a stop aborted the chat's running run. The stop itself posts
-   * `stopped`, so the run's own `error` (or `done`) is suppressed.
-   */
-  markStopped(chatId: string): void {
-    this.stoppedChats.add(chatId);
   }
 
   async postActivity(

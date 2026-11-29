@@ -92,7 +92,7 @@ export class TaprootWebhooksService {
 
   /**
    * Abort the chat's queued runs so they never start, then its running run,
-   * and post one `stopped`. The running run is marked, so it reports neither
+   * and post one `stopped`. The running run is stopped, so it reports neither
    * `error` nor `done` when it unwinds; queued runs never report anything.
    *
    * Queued runs go first: a run the worker claims meanwhile is tracked before
@@ -108,8 +108,7 @@ export class TaprootWebhooksService {
         chatId,
       });
     }
-    const aborted = this.runsService.abortSession(chatId);
-    if (aborted) this.taprootService.markStopped(chatId);
+    const aborted = this.runsService.stopSession(chatId);
     this.logger.log('Stopped Taproot chat', { chatId, aborted, cancelled });
     await this.taprootService.postActivity(trigger, chatId, {
       type: 'stopped',

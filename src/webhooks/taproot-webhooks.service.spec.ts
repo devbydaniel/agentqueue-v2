@@ -21,7 +21,6 @@ import type { TriggerConfigService } from '../config/trigger-config.service.js';
 import type { TaprootTrigger } from '../config/trigger-config.interface.js';
 import type { RunsService } from '../runs/runs.service.js';
 import { TaprootService } from '../taproot/taproot.service.js';
-import { TaprootCallbackHandler } from '../callbacks/handlers/taproot.callback-handler.js';
 
 const SECRET = 'shared-secret';
 
@@ -36,12 +35,11 @@ function sign(rawBody: Buffer, secret = SECRET): string {
 
 describe('TaprootWebhooksService', () => {
   let service: TaprootWebhooksService;
-  let taprootService: TaprootService;
   let trigger: TaprootTrigger;
   let runsService: jest.Mocked<
     Pick<
       RunsService,
-      'enqueue' | 'steerSession' | 'abortSession' | 'abortWaitingSessionRuns'
+      'enqueue' | 'steerSession' | 'stopSession' | 'abortWaitingSessionRuns'
     >
   >;
   let fetchMock: jest.SpyInstance;
@@ -104,19 +102,18 @@ describe('TaprootWebhooksService', () => {
         .fn()
         .mockResolvedValue({ runId: 'run-1', status: 'waiting' }),
       steerSession: jest.fn().mockResolvedValue(false),
-      abortSession: jest.fn().mockReturnValue(false),
+      stopSession: jest.fn().mockReturnValue(false),
       abortWaitingSessionRuns: jest.fn().mockResolvedValue(0),
     };
     fetchMock = jest
       .spyOn(global, 'fetch')
       .mockImplementation(() => Promise.resolve(new Response('{}')));
-    taprootService = new TaprootService();
 
     service = new TaprootWebhooksService(
       triggerConfigService as unknown as TriggerConfigService,
       new TaprootWebhookParserService(),
       runsService as unknown as RunsService,
-      taprootService,
+      new TaprootService(),
     );
   });
 
@@ -283,33 +280,22 @@ describe('TaprootWebhooksService', () => {
       webhookTimestamp: Date.now(),
     });
 
-    /** The aborted run's handler, as the run processor would build it. */
-    const runHandler = () =>
-      new TaprootCallbackHandler(taprootService.chatClient(trigger, 'chat-1'));
-
-    it('aborts the running run and posts one stopped, and the run posts no error', async () => {
-      runsService.abortSession.mockReturnValue(true);
-      const handler = runHandler();
+    it('stops the running run and posts one stopped', async () => {
+      runsService.stopSession.mockReturnValue(true);
 
       service.handleWebhook(signed(stopBody()));
       await flush();
-      // The aborted run unwinds and reports its failure.
-      await handler.emitError('Run timed out after 1800000ms');
 
-      expect(runsService.abortSession).toHaveBeenCalledWith('chat-1');
+      expect(runsService.stopSession).toHaveBeenCalledWith('chat-1');
       expect(posted()).toEqual([{ type: 'stopped' }]);
     });
 
-    it('posts one stopped when no run was active, and a later run still reports errors', async () => {
+    it('posts one stopped when no run was active', async () => {
       service.handleWebhook(signed(stopBody()));
       await flush();
-      await runHandler().emitError('boom');
 
-      expect(runsService.abortSession).toHaveBeenCalledWith('chat-1');
-      expect(posted()).toEqual([
-        { type: 'stopped' },
-        { type: 'error', text: 'boom' },
-      ]);
+      expect(runsService.stopSession).toHaveBeenCalledWith('chat-1');
+      expect(posted()).toEqual([{ type: 'stopped' }]);
     });
 
     it('aborts queued runs before the running run, and posts one stopped', async () => {
@@ -318,7 +304,7 @@ describe('TaprootWebhooksService', () => {
         order.push('queued');
         return Promise.resolve(2);
       });
-      runsService.abortSession.mockImplementation(() => {
+      runsService.stopSession.mockImplementation(() => {
         order.push('running');
         return false;
       });
@@ -335,24 +321,13 @@ describe('TaprootWebhooksService', () => {
 
     it('still stops the running run and posts stopped when aborting queued runs fails', async () => {
       runsService.abortWaitingSessionRuns.mockRejectedValue(new Error('db'));
-      runsService.abortSession.mockReturnValue(true);
+      runsService.stopSession.mockReturnValue(true);
 
       service.handleWebhook(signed(stopBody()));
       await flush();
-      await runHandler().emitError('Run aborted');
 
-      expect(runsService.abortSession).toHaveBeenCalledWith('chat-1');
+      expect(runsService.stopSession).toHaveBeenCalledWith('chat-1');
       expect(posted()).toEqual([{ type: 'stopped' }]);
-    });
-
-    it('suppresses only the aborted run: the next run reports again', async () => {
-      runsService.abortSession.mockReturnValue(true);
-      service.handleWebhook(signed(stopBody()));
-      await flush();
-      await runHandler().emitDone();
-      await runHandler().emitDone();
-
-      expect(posted()).toEqual([{ type: 'stopped' }, { type: 'done' }]);
     });
   });
 });

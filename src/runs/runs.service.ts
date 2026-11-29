@@ -75,6 +75,15 @@ export class RunsService {
   }
 
   /**
+   * Stop the session's running run on its user's request. Unlike
+   * `abortSession`, the run reports no `error` to its source: the caller
+   * answers the stop. Returns true if a running run was stopped.
+   */
+  stopSession(externalSessionId: string): boolean {
+    return this.runProcessorService.stopSession(externalSessionId);
+  }
+
+  /**
    * Deliver a message into the run currently working on `externalSessionId`,
    * after its current tool calls. Returns false if no run is accepting input
    * there — enqueue a new run instead.

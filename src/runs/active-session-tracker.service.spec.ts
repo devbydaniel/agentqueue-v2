@@ -24,6 +24,16 @@ describe('ActiveSessionTrackerService', () => {
     expect(controller.signal.aborted).toBe(true);
   });
 
+  it('aborts with the given reason', () => {
+    const controller = new AbortController();
+    const reason = Symbol('stopped');
+    tracker.track('key-1', controller);
+
+    tracker.abort('key-1', reason);
+
+    expect(controller.signal.reason).toBe(reason);
+  });
+
   it('should return false when aborting an unknown session', () => {
     const result = tracker.abort('unknown');
 

@@ -127,7 +127,9 @@ export class LinearWebhooksService {
     );
 
     try {
-      const aborted = this.runsService.abortSession(agentSessionId);
+      // The stop response is the session's last word: the stopped run posts
+      // no `error` of its own.
+      const aborted = this.runsService.stopSession(agentSessionId);
       const message = aborted
         ? 'Agent stopped by user request.'
         : 'No active session found to stop.';

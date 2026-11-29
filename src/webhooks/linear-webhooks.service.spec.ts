@@ -35,7 +35,7 @@ describe('LinearWebhooksService', () => {
   let runsService: jest.Mocked<
     Pick<
       RunsService,
-      'enqueue' | 'abortSession' | 'findTriggerNameByExternalSessionId'
+      'enqueue' | 'stopSession' | 'findTriggerNameByExternalSessionId'
     >
   >;
   let tmpDir: string;
@@ -112,7 +112,7 @@ describe('LinearWebhooksService', () => {
       enqueue: jest
         .fn()
         .mockResolvedValue({ runId: 'run-1', status: 'waiting' }),
-      abortSession: jest.fn().mockReturnValue(true),
+      stopSession: jest.fn().mockReturnValue(true),
       findTriggerNameByExternalSessionId: jest.fn().mockResolvedValue(null),
     };
 
@@ -346,7 +346,17 @@ describe('LinearWebhooksService', () => {
   // ─── Stop signal ───────────────────────────────────────────────────
 
   describe('handleWebhook — stop signal', () => {
-    it('should abort session and emit response to Linear on stop signal', async () => {
+    /** Activities posted to Linear, as `{ type, body }`. */
+    const postedActivities = (): unknown[] => {
+      const client = linearAuthService.activityClient.mock.results[0]?.value as
+        | { createAgentActivity: jest.Mock }
+        | undefined;
+      return (client?.createAgentActivity.mock.calls ?? []).map(
+        ([input]: [{ content: unknown }]) => input.content,
+      );
+    };
+
+    function givenStopSignal(): ReturnType<typeof makeTrigger> {
       const trigger = makeTrigger();
       triggerConfigService.getLinearTriggersByName.mockReturnValue([trigger]);
       parserService.parsePayload.mockReturnValue({
@@ -354,13 +364,33 @@ describe('LinearWebhooksService', () => {
         agentSessionId: 'session-1',
         signal: 'stop',
       });
+      return trigger;
+    }
+
+    it('stops the session and posts only the stop response', async () => {
+      const trigger = givenStopSignal();
 
       service.handleWebhook(makeParams());
       await flush();
 
-      expect(runsService.abortSession).toHaveBeenCalledWith('session-1');
+      expect(runsService.stopSession).toHaveBeenCalledWith('session-1');
       expect(linearAuthService.activityClient).toHaveBeenCalledWith(trigger);
+      expect(postedActivities()).toEqual([
+        { type: 'response', body: 'Agent stopped by user request.' },
+      ]);
       expect(runsService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('says so when no session was running', async () => {
+      givenStopSignal();
+      runsService.stopSession.mockReturnValue(false);
+
+      service.handleWebhook(makeParams());
+      await flush();
+
+      expect(postedActivities()).toEqual([
+        { type: 'response', body: 'No active session found to stop.' },
+      ]);
     });
   });
 
@@ -379,7 +409,7 @@ describe('LinearWebhooksService', () => {
       await flush();
 
       expect(runsService.enqueue).not.toHaveBeenCalled();
-      expect(runsService.abortSession).not.toHaveBeenCalled();
+      expect(runsService.stopSession).not.toHaveBeenCalled();
     });
   });
 });

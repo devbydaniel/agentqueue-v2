@@ -67,14 +67,12 @@ describe('TaprootService', () => {
     expect(error).toHaveBeenCalled();
   });
 
-  it('reports a stop to the chat client once', () => {
-    const client = service.chatClient(trigger, 'chat-1');
-    const other = service.chatClient(trigger, 'chat-2');
+  it('binds a chat client to the trigger and the chat', async () => {
+    await service.chatClient(trigger, 'chat-1').post({ type: 'done' });
 
-    service.markStopped('chat-1');
-
-    expect(other.consumeStop()).toBe(false);
-    expect(client.consumeStop()).toBe(true);
-    expect(client.consumeStop()).toBe(false);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://taproot.example/api/agent/chats/chat-1/activities',
+      expect.objectContaining({ body: '{"type":"done"}' }),
+    );
   });
 });

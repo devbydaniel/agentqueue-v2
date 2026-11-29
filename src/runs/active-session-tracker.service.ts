@@ -72,15 +72,16 @@ export class ActiveSessionTrackerService {
   /**
    * Abort an in-flight session by any tracked key (runId or externalSessionId).
    * Returns true if a controller was found and aborted, false otherwise.
+   * `reason` becomes the signal's `reason`, so the run can tell why it ended.
    */
-  abort(key: string): boolean {
+  abort(key: string, reason?: unknown): boolean {
     const controller = this.activeControllers.get(key);
     if (!controller) {
       this.logger.warn(`No active session found for key: ${key}`);
       return false;
     }
     this.logger.log(`Aborting session: ${key}`);
-    controller.abort();
+    controller.abort(reason);
     return true;
   }
 
