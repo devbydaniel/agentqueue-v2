@@ -348,7 +348,7 @@ describe('RunProcessorService', () => {
 
       const processing = service.processRun('run-123');
       await new Promise((resolve) => setImmediate(resolve));
-      expect(service.abortSession('chat-1')).toBe(true);
+      expect(service.stopSession('chat-1')).toBe(true);
 
       await expect(processing).rejects.toThrow('Agent run aborted');
       expect(saved.at(-1)?.status).toBe('aborted');
@@ -701,13 +701,11 @@ describe('RunProcessorService', () => {
         );
       });
 
-      it('still posts the error for a session aborted without a stop', async () => {
+      it('still posts the error for a run aborted without a stop (abort endpoint)', async () => {
         givenRun(telegramRun);
         givenPromptRunsUntilAborted();
 
-        await endWhileRunning(() =>
-          service.abortSession('telegram:bot:123:main'),
-        );
+        await endWhileRunning(() => service.abortByRunId('run-123'));
 
         expect(telegramService.emitRunError).toHaveBeenCalledWith(
           'daniel-assistant',

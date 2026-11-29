@@ -62,14 +62,6 @@ export class RunProcessorService {
   ) {}
 
   /**
-   * Abort a tracked session by its external session ID (e.g. Linear agentSessionId).
-   * Returns true if the session was found and aborted.
-   */
-  abortSession(externalSessionId: string): boolean {
-    return this.activeSessionTracker.abort(externalSessionId);
-  }
-
-  /**
    * Abort the session's running run because its user stopped it. The run
    * then fails without reporting an `error` to its source: the caller
    * answers the stop itself. Returns true if a running run was found.

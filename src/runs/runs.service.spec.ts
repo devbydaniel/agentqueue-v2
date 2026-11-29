@@ -59,7 +59,6 @@ describe('RunsService', () => {
           provide: RunProcessorService,
           useValue: {
             runSession: jest.fn().mockResolvedValue({ success: true }),
-            abortSession: jest.fn().mockReturnValue(true),
             stopSession: jest.fn().mockReturnValue(true),
             abortByRunId: jest.fn().mockReturnValue(true),
           },
@@ -101,17 +100,6 @@ describe('RunsService', () => {
 
   afterEach(() => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  describe('abortSession', () => {
-    it('should delegate abort to the processor', () => {
-      const result = service.abortSession('linear-session-1');
-
-      expect(runProcessorService.abortSession).toHaveBeenCalledWith(
-        'linear-session-1',
-      );
-      expect(result).toBe(true);
-    });
   });
 
   describe('stopSession', () => {
@@ -183,7 +171,6 @@ describe('RunsService', () => {
       expect(order).toEqual(['queued', 'running']);
       expect(mockBoss.cancel).toHaveBeenCalledWith('runs', ['job-1', 'job-2']);
       expect(runProcessorService.stopSession).toHaveBeenCalledWith('session-1');
-      expect(runProcessorService.abortSession).not.toHaveBeenCalled();
     });
 
     it('reports only queued runs when none is running', async () => {
