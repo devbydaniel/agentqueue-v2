@@ -467,7 +467,7 @@ Credentials are either the Linear OAuth app's `client_id` and `client_secret`, o
 
 The run's shell gets the trigger's token as `LINEAR_API_KEY`, so the agent's `linear` CLI acts as the same Linear app. Subagent processes don't inherit it.
 
-For Linear-triggered runs, AgentQueue stores the incoming Linear `agentSessionId` as an internal `externalSessionId` so follow-up webhook events can resume or abort the same underlying agent session.
+For Linear-triggered runs, AgentQueue stores the incoming Linear `agentSessionId` as an internal `externalSessionId` so follow-up webhook events can resume or abort the same underlying agent session. A stop signal aborts the session's running run and answers with one `response` ("Agent stopped by user request."); the stopped run posts no `error`. Runs that fail or time out still post their `error`.
 
 #### Taproot Triggers
 

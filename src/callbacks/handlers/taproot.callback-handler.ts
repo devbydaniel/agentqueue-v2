@@ -39,15 +39,13 @@ export class TaprootCallbackHandler implements RunEventHandler {
     await this.client.post({ type: 'message', text });
   }
 
-  /** The run succeeded. Skipped after a stop, which already posted `stopped`. */
+  /** The run succeeded. */
   async emitDone(): Promise<void> {
-    if (this.client.consumeStop()) return;
     await this.client.post({ type: 'done' });
   }
 
-  /** The run failed. Skipped after a stop, which already posted `stopped`. */
+  /** The run failed. Not called for a stopped run: the stop posted `stopped`. */
   async emitError(errorMessage: string): Promise<void> {
-    if (this.client.consumeStop()) return;
     await this.client.post({ type: 'error', text: errorMessage });
   }
 }

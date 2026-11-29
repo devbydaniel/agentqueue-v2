@@ -591,6 +591,103 @@ describe('RunProcessorService', () => {
       });
     });
 
+    describe('a run stopped on request', () => {
+      /** The prompt works until the session is aborted. */
+      function givenPromptRunsUntilAborted(): void {
+        session.prompt.mockImplementation(
+          () =>
+            new Promise<void>((resolve) =>
+              session.abort.mockImplementation(() => {
+                resolve();
+                return Promise.resolve();
+              }),
+            ),
+        );
+      }
+
+      /** Start the run, end it via `end` once it works, and let it unwind. */
+      async function endWhileRunning(end: () => boolean): Promise<void> {
+        const processing = service.processRun('run-123');
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(end()).toBe(true);
+        await expect(processing).rejects.toThrow('Agent run aborted');
+      }
+
+      it('posts no error to Linear and is marked aborted', async () => {
+        const linear = sourceHandler('linear');
+        linearFactory.createForRun.mockReturnValue(linear);
+        givenRun(linearRun);
+        givenPromptRunsUntilAborted();
+
+        await endWhileRunning(() => service.stopSession('linear-session-id'));
+
+        expect(linear.emitError).not.toHaveBeenCalled();
+        expect(linear.emitResponse).not.toHaveBeenCalled();
+        expect(saved.at(-1)?.status).toBe('aborted');
+      });
+
+      it('posts no error to Taproot', async () => {
+        const taproot = sourceHandler('taproot');
+        taprootFactory.createForRun.mockReturnValue(taproot);
+        givenRun({
+          source: 'taproot',
+          externalSessionId: 'chat-block-1',
+          triggerName: 'taproot',
+        });
+        givenPromptRunsUntilAborted();
+
+        await endWhileRunning(() => service.stopSession('chat-block-1'));
+
+        expect(taproot.emitError).not.toHaveBeenCalled();
+        expect(taproot.emitDone).not.toHaveBeenCalled();
+      });
+
+      it('suppresses only the stopped run: the next run reports its error', async () => {
+        const linear = sourceHandler('linear');
+        linearFactory.createForRun.mockReturnValue(linear);
+        givenRun(linearRun);
+        givenPromptRunsUntilAborted();
+        await endWhileRunning(() => service.stopSession('linear-session-id'));
+
+        givenRun(linearRun);
+        givenPromptFails('linear crashed');
+        await expect(service.processRun('run-123')).rejects.toThrow();
+
+        expect(linear.emitError).toHaveBeenCalledTimes(1);
+        expect(linear.emitError).toHaveBeenCalledWith('linear crashed');
+      });
+
+      it('still posts the error to Linear when the run times out', async () => {
+        const linear = sourceHandler('linear');
+        linearFactory.createForRun.mockReturnValue(linear);
+        givenRun({ ...linearRun, timeoutMs: 1 });
+        givenPromptRunsUntilAborted();
+
+        await expect(service.processRun('run-123')).rejects.toThrow(
+          'Agent run aborted',
+        );
+
+        expect(linear.emitError).toHaveBeenCalledWith(
+          'Run timed out after 1ms',
+        );
+      });
+
+      it('still posts the error for a session aborted without a stop (e.g. a reset)', async () => {
+        givenRun(telegramRun);
+        givenPromptRunsUntilAborted();
+
+        await endWhileRunning(() =>
+          service.abortSession('telegram:bot:123:main'),
+        );
+
+        expect(telegramService.emitRunError).toHaveBeenCalledWith(
+          'daniel-assistant',
+          'telegram:bot:123:main',
+          'Run aborted',
+        );
+      });
+    });
+
     it.each([
       ['slack' as const, () => slackFactory],
       ['matrix' as const, () => matrixFactory],

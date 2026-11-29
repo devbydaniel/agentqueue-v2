@@ -19,13 +19,12 @@ import {
 } from './__tests__/pi-event.fixtures.js';
 
 describe('TaprootCallbackHandler', () => {
-  let client: { post: jest.Mock; consumeStop: jest.Mock };
+  let client: { post: jest.Mock };
   let handler: TaprootCallbackHandler;
 
   beforeEach(() => {
     client = {
       post: jest.fn().mockResolvedValue(undefined),
-      consumeStop: jest.fn().mockReturnValue(false),
     };
     handler = new TaprootCallbackHandler(
       client as unknown as TaprootChatClient,
@@ -77,22 +76,12 @@ describe('TaprootCallbackHandler', () => {
       [{ type: 'error', text: 'Agent run failed: overloaded' }],
     ]);
   });
-
-  it('posts neither done nor error for a run that was stopped', async () => {
-    client.consumeStop.mockReturnValue(true);
-
-    await handler.emitError('Agent run aborted');
-    await handler.emitDone();
-
-    expect(client.post).not.toHaveBeenCalled();
-  });
 });
 
 describe('TaprootCallbackHandlerFactory', () => {
   const trigger = { name: 'taproot' };
   const chatClient = jest.fn().mockReturnValue({
     post: jest.fn(),
-    consumeStop: jest.fn(),
   });
   const factory = new TaprootCallbackHandlerFactory(
     {

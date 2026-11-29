@@ -44,6 +44,9 @@ export interface RunSessionResult {
   sessionId: string;
 }
 
+/** Abort reason of a run stopped on request by the user of its source. */
+const STOPPED_ON_REQUEST = Symbol('stopped on request');
+
 @Injectable()
 export class RunProcessorService {
   private readonly logger = new Logger(RunProcessorService.name);
@@ -64,6 +67,18 @@ export class RunProcessorService {
    */
   abortSession(externalSessionId: string): boolean {
     return this.activeSessionTracker.abort(externalSessionId);
+  }
+
+  /**
+   * Abort the session's running run because its user stopped it. The run
+   * then fails without reporting an `error` to its source: the caller
+   * answers the stop itself. Returns true if a running run was found.
+   */
+  stopSession(externalSessionId: string): boolean {
+    return this.activeSessionTracker.abort(
+      externalSessionId,
+      STOPPED_ON_REQUEST,
+    );
   }
 
   /**
@@ -127,7 +142,11 @@ export class RunProcessorService {
         isAborted: abortController.signal.aborted && !timedOut,
         timeoutMs,
       });
-      await this.sourceNotifier.notifyError(run, bundle);
+      // A stopped run's source already answered the stop; an `error` on top
+      // would report a deliberate stop as a failure.
+      if (!isStopped(abortController.signal)) {
+        await this.sourceNotifier.notifyError(run, bundle);
+      }
       throw error;
     } finally {
       clearTimeout(timer);
@@ -361,4 +380,9 @@ export class RunProcessorService {
       }
     }
   }
+}
+
+/** Whether the run was ended by `stopSession`, so the stop answered for it. */
+function isStopped(signal: AbortSignal): boolean {
+  return signal.aborted && signal.reason === STOPPED_ON_REQUEST;
 }

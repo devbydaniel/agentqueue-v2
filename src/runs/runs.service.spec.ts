@@ -60,6 +60,7 @@ describe('RunsService', () => {
           useValue: {
             runSession: jest.fn().mockResolvedValue({ success: true }),
             abortSession: jest.fn().mockReturnValue(true),
+            stopSession: jest.fn().mockReturnValue(true),
             abortByRunId: jest.fn().mockReturnValue(true),
           },
         },
@@ -109,6 +110,15 @@ describe('RunsService', () => {
         'linear-session-1',
       );
       expect(result).toBe(true);
+    });
+  });
+
+  describe('stopSession', () => {
+    it('delegates the stop to the processor', () => {
+      expect(service.stopSession('linear-session-1')).toBe(true);
+      expect(runProcessorService.stopSession).toHaveBeenCalledWith(
+        'linear-session-1',
+      );
     });
   });
 
