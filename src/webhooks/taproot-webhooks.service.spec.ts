@@ -37,10 +37,7 @@ describe('TaprootWebhooksService', () => {
   let service: TaprootWebhooksService;
   let trigger: TaprootTrigger;
   let runsService: jest.Mocked<
-    Pick<
-      RunsService,
-      'enqueue' | 'steerSession' | 'stopSession' | 'abortWaitingSessionRuns'
-    >
+    Pick<RunsService, 'enqueue' | 'steerSession' | 'stopSessionRuns'>
   >;
   let fetchMock: jest.SpyInstance;
   let tmpDir: string;
@@ -102,8 +99,9 @@ describe('TaprootWebhooksService', () => {
         .fn()
         .mockResolvedValue({ runId: 'run-1', status: 'waiting' }),
       steerSession: jest.fn().mockResolvedValue(false),
-      stopSession: jest.fn().mockReturnValue(false),
-      abortWaitingSessionRuns: jest.fn().mockResolvedValue(0),
+      stopSessionRuns: jest
+        .fn()
+        .mockResolvedValue({ cancelled: 0, stopped: false }),
     };
     fetchMock = jest
       .spyOn(global, 'fetch')
@@ -281,12 +279,15 @@ describe('TaprootWebhooksService', () => {
     });
 
     it('stops the running run and posts one stopped', async () => {
-      runsService.stopSession.mockReturnValue(true);
+      runsService.stopSessionRuns.mockResolvedValue({
+        cancelled: 0,
+        stopped: true,
+      });
 
       service.handleWebhook(signed(stopBody()));
       await flush();
 
-      expect(runsService.stopSession).toHaveBeenCalledWith('chat-1');
+      expect(runsService.stopSessionRuns).toHaveBeenCalledWith('chat-1');
       expect(posted()).toEqual([{ type: 'stopped' }]);
     });
 
@@ -294,39 +295,19 @@ describe('TaprootWebhooksService', () => {
       service.handleWebhook(signed(stopBody()));
       await flush();
 
-      expect(runsService.stopSession).toHaveBeenCalledWith('chat-1');
+      expect(runsService.stopSessionRuns).toHaveBeenCalledWith('chat-1');
       expect(posted()).toEqual([{ type: 'stopped' }]);
     });
 
-    it('aborts queued runs before the running run, and posts one stopped', async () => {
-      const order: string[] = [];
-      runsService.abortWaitingSessionRuns.mockImplementation(() => {
-        order.push('queued');
-        return Promise.resolve(2);
-      });
-      runsService.stopSession.mockImplementation(() => {
-        order.push('running');
-        return false;
+    it('posts one stopped when it only aborted queued runs', async () => {
+      runsService.stopSessionRuns.mockResolvedValue({
+        cancelled: 2,
+        stopped: false,
       });
 
       service.handleWebhook(signed(stopBody()));
       await flush();
 
-      expect(runsService.abortWaitingSessionRuns).toHaveBeenCalledWith(
-        'chat-1',
-      );
-      expect(order).toEqual(['queued', 'running']);
-      expect(posted()).toEqual([{ type: 'stopped' }]);
-    });
-
-    it('still stops the running run and posts stopped when aborting queued runs fails', async () => {
-      runsService.abortWaitingSessionRuns.mockRejectedValue(new Error('db'));
-      runsService.stopSession.mockReturnValue(true);
-
-      service.handleWebhook(signed(stopBody()));
-      await flush();
-
-      expect(runsService.stopSession).toHaveBeenCalledWith('chat-1');
       expect(posted()).toEqual([{ type: 'stopped' }]);
     });
   });

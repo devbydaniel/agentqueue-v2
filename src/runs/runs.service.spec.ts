@@ -156,6 +156,71 @@ describe('RunsService', () => {
     });
   });
 
+  describe('stopSessionRuns', () => {
+    it('aborts the queued runs and cancels their jobs before stopping the running run', async () => {
+      const order: string[] = [];
+      (
+        runRepository.abortWaitingByExternalSessionId as jest.Mock
+      ).mockImplementationOnce(() => {
+        order.push('queued');
+        return Promise.resolve([
+          { id: 'run-1', queueJobId: 'job-1' },
+          { id: 'run-2', queueJobId: 'job-2' },
+        ]);
+      });
+      (runProcessorService.stopSession as jest.Mock).mockImplementationOnce(
+        () => {
+          order.push('running');
+          return true;
+        },
+      );
+
+      await expect(service.stopSessionRuns('session-1')).resolves.toEqual({
+        cancelled: 2,
+        stopped: true,
+      });
+
+      expect(order).toEqual(['queued', 'running']);
+      expect(mockBoss.cancel).toHaveBeenCalledWith('runs', ['job-1', 'job-2']);
+      expect(runProcessorService.stopSession).toHaveBeenCalledWith('session-1');
+      expect(runProcessorService.abortSession).not.toHaveBeenCalled();
+    });
+
+    it('reports only queued runs when none is running', async () => {
+      (
+        runRepository.abortWaitingByExternalSessionId as jest.Mock
+      ).mockResolvedValueOnce([{ id: 'run-1', queueJobId: 'job-1' }]);
+      (runProcessorService.stopSession as jest.Mock).mockReturnValueOnce(false);
+
+      await expect(service.stopSessionRuns('session-1')).resolves.toEqual({
+        cancelled: 1,
+        stopped: false,
+      });
+    });
+
+    it('reports nothing when the session has no runs', async () => {
+      (runProcessorService.stopSession as jest.Mock).mockReturnValueOnce(false);
+
+      await expect(service.stopSessionRuns('session-1')).resolves.toEqual({
+        cancelled: 0,
+        stopped: false,
+      });
+      expect(mockBoss.cancel).not.toHaveBeenCalled();
+    });
+
+    it('still stops the running run when aborting the queued runs fails', async () => {
+      (
+        runRepository.abortWaitingByExternalSessionId as jest.Mock
+      ).mockRejectedValueOnce(new Error('db'));
+
+      await expect(service.stopSessionRuns('session-1')).resolves.toEqual({
+        cancelled: 0,
+        stopped: true,
+      });
+      expect(runProcessorService.stopSession).toHaveBeenCalledWith('session-1');
+    });
+  });
+
   describe('hasUnfinishedSessionRuns', () => {
     it('asks the repository about the session', async () => {
       await expect(

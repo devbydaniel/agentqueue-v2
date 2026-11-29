@@ -41,6 +41,13 @@ export interface EnqueueRunCommand {
   timeoutMs?: number;
 }
 
+export interface StopSessionRunsResult {
+  /** Queued runs aborted before they started. */
+  cancelled: number;
+  /** Whether a running run was stopped. */
+  stopped: boolean;
+}
+
 export interface EnqueueRunResult {
   runId: string;
   status: 'waiting';
@@ -81,6 +88,36 @@ export class RunsService {
    */
   stopSession(externalSessionId: string): boolean {
     return this.runProcessorService.stopSession(externalSessionId);
+  }
+
+  /**
+   * Stop all of the session's work on its user's request: abort its queued
+   * runs so they never start, then stop its running run (see `stopSession`).
+   * None of them reports to the source; the caller answers the stop.
+   *
+   * Queued runs go first: a run the worker claims meanwhile is tracked before
+   * its pi session is created, so the stop below still reaches it. A failure
+   * to abort the queued runs is logged and the running run is still stopped.
+   */
+  async stopSessionRuns(
+    externalSessionId: string,
+  ): Promise<StopSessionRunsResult> {
+    let cancelled = 0;
+    try {
+      cancelled = await this.abortWaitingSessionRuns(externalSessionId);
+    } catch (error) {
+      this.logger.error('Failed to abort queued runs of a stopped session', {
+        error: error as Error,
+        externalSessionId,
+      });
+    }
+    const stopped = this.stopSession(externalSessionId);
+    this.logger.log('Stopped session runs', {
+      externalSessionId,
+      cancelled,
+      stopped,
+    });
+    return { cancelled, stopped };
   }
 
   /**

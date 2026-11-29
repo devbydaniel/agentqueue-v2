@@ -95,9 +95,9 @@ export class LinearWebhooksService {
       signal: payload.signal ?? 'none',
     });
 
-    // 5. Handle stop signal — abort running session immediately
+    // 5. Handle stop signal — cancel queued runs and stop the running one
     if (payload.signal === 'stop') {
-      this.handleStopSignal(payload.agentSessionId, firstTrigger);
+      void this.handleStopSignal(payload.agentSessionId, firstTrigger);
       return;
     }
 
@@ -114,11 +114,16 @@ export class LinearWebhooksService {
     }
   }
 
-  private handleStopSignal(
+  /**
+   * Abort the agent session's queued runs so they never start, then stop its
+   * running run, and answer with one `response`. The stop response is the
+   * session's last word: none of these runs posts an `error` of its own.
+   */
+  private async handleStopSignal(
     agentSessionId: string,
     trigger: LinearTrigger,
-  ): void {
-    this.logger.log('Received stop signal, aborting session', {
+  ): Promise<void> {
+    this.logger.log('Received stop signal, stopping session', {
       agentSessionId,
     });
     const linearHandler = new LinearCallbackHandler(
@@ -126,23 +131,26 @@ export class LinearWebhooksService {
       this.linearAuthService.activityClient(trigger),
     );
 
+    let message: string;
     try {
-      // The stop response is the session's last word: the stopped run posts
-      // no `error` of its own.
-      const aborted = this.runsService.stopSession(agentSessionId);
-      const message = aborted
-        ? 'Agent stopped by user request.'
-        : 'No active session found to stop.';
-      void linearHandler.emitResponse(message).catch((error: unknown) => {
-        this.logger.error('Failed to emit stop response to Linear', {
-          error: error as Error,
-        });
-      });
+      const { cancelled, stopped } =
+        await this.runsService.stopSessionRuns(agentSessionId);
+      message =
+        cancelled > 0 || stopped
+          ? 'Agent stopped by user request.'
+          : 'No active session found to stop.';
     } catch (error) {
-      this.logger.error('Failed to abort session', {
+      this.logger.error('Failed to stop session', {
+        error: error as Error,
+        agentSessionId,
+      });
+      return;
+    }
+    await linearHandler.emitResponse(message).catch((error: unknown) => {
+      this.logger.error('Failed to emit stop response to Linear', {
         error: error as Error,
       });
-    }
+    });
   }
 
   private handleCreated(
