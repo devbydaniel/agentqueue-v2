@@ -152,7 +152,7 @@ export function messageUpdate(): AgentSessionEvent {
 }
 
 export function agentSettled(): AgentSessionEvent {
-  return { type: 'agent_settled' };
+  return { type: 'agent_settled', aborted: false };
 }
 
 /** A tool starting to run. */
