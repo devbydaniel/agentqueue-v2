@@ -745,3 +745,7 @@ The production compose builds the app from the `Dockerfile`, wires it to Postgre
 | `duplication-check.yml` | Code duplication analysis |
 | `pr-title.yml` | Enforce conventional commit PR titles |
 | `secret-scan.yml` | Scan for leaked secrets |
+
+## License
+
+[MIT](LICENSE)

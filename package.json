@@ -2,6 +2,7 @@
   "name": "agentqueue-v2",
   "version": "1.0.0",
   "description": "Centralized agent orchestrator for AI agent workloads",
+  "license": "MIT",
   "engines": {
     "node": ">=22.19"
   },
