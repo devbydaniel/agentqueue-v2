@@ -2,13 +2,20 @@ import { tracingReady } from './instrumentation.js';
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
+
+/** An AG-UI client sends the whole conversation with every message. */
+const MAX_BODY_SIZE = '10mb';
 
 async function bootstrap() {
   await tracingReady;
 
   const logger = new Logger('Bootstrap');
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+  });
+  app.useBodyParser('json', { limit: MAX_BODY_SIZE });
 
   app.enableShutdownHooks();
 

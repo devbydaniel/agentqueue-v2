@@ -136,7 +136,9 @@ export class RunProcessorService {
       });
       // A stopped run's source already answered the stop; an `error` on top
       // would report a deliberate stop as a failure.
-      if (!isStopped(abortController.signal)) {
+      if (isStopped(abortController.signal)) {
+        this.sourceNotifier.notifyStopped(bundle);
+      } else {
         await this.sourceNotifier.notifyError(run, bundle);
       }
       throw error;

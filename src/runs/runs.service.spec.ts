@@ -7,6 +7,7 @@ import { RunsService } from './runs.service.js';
 import { RunProcessorService } from './run-processor.service.js';
 import { RunRepository } from './run.repository.js';
 import { RunEventRepository } from './run-event.repository.js';
+import { ExternalSessionRepository } from './external-session.repository.js';
 import { BOSS } from '../queue/queue.tokens.js';
 import { AppConfigService } from '../config/app-config.service.js';
 import type { Run } from '../database/runs.schema.js';
@@ -81,6 +82,7 @@ describe('RunsService', () => {
             findByRunId: jest.fn().mockResolvedValue([]),
           },
         },
+        { provide: ExternalSessionRepository, useValue: {} },
         {
           provide: BOSS,
           useValue: mockBoss,

@@ -110,6 +110,20 @@ export interface TaprootTrigger {
   paused?: boolean;
 }
 
+/** An agent behind an AG-UI endpoint, `POST /ag-ui/<name>`. */
+export interface AgUiTrigger {
+  name: string;
+  type: 'ag-ui';
+  /** Bearer token the client sends. */
+  token: string;
+  cwd: string;
+  /** Template vars: threadId, agentName, cwd. */
+  append_system_prompt?: string;
+  timeout_ms?: number;
+  /** When true, the trigger is not registered. */
+  paused?: boolean;
+}
+
 export interface WebhookFilter {
   field: string;
   equals?: string;
@@ -141,6 +155,7 @@ export interface TriggersFile {
     | SlackTrigger
     | MatrixTrigger
     | TaprootTrigger
+    | AgUiTrigger
   )[];
 }
 

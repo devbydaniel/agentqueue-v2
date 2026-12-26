@@ -9,7 +9,8 @@ export type ExternalSessionProvider =
   | 'telegram'
   | 'slack'
   | 'matrix'
-  | 'taproot';
+  | 'taproot'
+  | 'ag-ui';
 
 export interface UpsertExternalSessionParams {
   provider: ExternalSessionProvider;

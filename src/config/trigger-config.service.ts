@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as yaml from 'js-yaml';
 import type {
+  AgUiTrigger,
   CronTrigger,
   GithubTrigger,
   LinearTrigger,
@@ -23,6 +24,7 @@ import { parseTelegramTriggers } from './trigger-parsers/telegram.parser.js';
 import { parseSlackTriggers } from './trigger-parsers/slack.parser.js';
 import { parseMatrixTriggers } from './trigger-parsers/matrix.parser.js';
 import { parseTaprootTriggers } from './trigger-parsers/taproot.parser.js';
+import { parseAgUiTriggers } from './trigger-parsers/ag-ui.parser.js';
 
 interface LoadedTriggers {
   cron: CronTrigger[];
@@ -32,6 +34,7 @@ interface LoadedTriggers {
   slack: SlackTrigger[];
   matrix: MatrixTrigger[];
   taproot: TaprootTrigger[];
+  'ag-ui': AgUiTrigger[];
 }
 
 const EMPTY_TRIGGERS: LoadedTriggers = {
@@ -42,6 +45,7 @@ const EMPTY_TRIGGERS: LoadedTriggers = {
   slack: [],
   matrix: [],
   taproot: [],
+  'ag-ui': [],
 };
 
 @Injectable()
@@ -55,6 +59,7 @@ export class TriggerConfigService implements OnModuleInit {
   private slackTriggers: SlackTrigger[] = [];
   private matrixTriggers: MatrixTrigger[] = [];
   private taprootTriggers: TaprootTrigger[] = [];
+  private agUiTriggers: AgUiTrigger[] = [];
 
   onModuleInit(): void {
     const result = this.loadTriggers();
@@ -65,6 +70,7 @@ export class TriggerConfigService implements OnModuleInit {
     this.slackTriggers = result.slack;
     this.matrixTriggers = result.matrix;
     this.taprootTriggers = result.taproot;
+    this.agUiTriggers = result['ag-ui'];
   }
 
   getCronTriggers(): CronTrigger[] {
@@ -156,6 +162,11 @@ export class TriggerConfigService implements OnModuleInit {
     return this.taprootTriggers.find((t) => t.name === name);
   }
 
+  /** The AG-UI trigger behind the endpoint `/ag-ui/:name`. */
+  getAgUiTrigger(name: string): AgUiTrigger | undefined {
+    return this.agUiTriggers.find((t) => t.name === name);
+  }
+
   getConfigPath(): string {
     return path.join(os.homedir(), '.agentqueue', 'triggers.yaml');
   }
@@ -202,6 +213,7 @@ export class TriggerConfigService implements OnModuleInit {
         slack: parseSlackTriggers(raw, this.logger),
         matrix: parseMatrixTriggers(raw, this.logger),
         taproot: parseTaprootTriggers(raw, this.logger),
+        'ag-ui': parseAgUiTriggers(raw, this.logger),
       };
 
       for (const type of Object.keys(result) as (keyof LoadedTriggers)[]) {

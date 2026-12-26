@@ -1,5 +1,6 @@
 import type { Logger } from '@nestjs/common';
 import { normalizeCwd } from '../../common/utils/cwd-path.js';
+import { interpolateEnvVars } from '../trigger-config.interface.js';
 
 export const hasRequiredFields = (
   trigger: Record<string, unknown>,
@@ -40,4 +41,36 @@ export const trimTrailingSlashes = (url: string): string => {
   let end = url.length;
   while (end > 0 && url[end - 1] === '/') end--;
   return url.slice(0, end);
+};
+
+/**
+ * Such an endpoint can start a run with full shell access, so a secret whose
+ * `${VAR}` did not resolve must not become a literal, guessable secret.
+ */
+export const hasResolvedSecret = (
+  trigger: Record<string, unknown>,
+  field: 'signing_secret' | 'token',
+): boolean => {
+  // eslint-disable-next-line security/detect-object-injection -- field is one of two literals
+  const secret = interpolateEnvVars(String(trigger[field]));
+  return secret.trim() !== '' && !/\$\{[^}]+\}/.test(secret);
+};
+
+/** Keep the first trigger of each name, for types addressed by name in a URL. */
+export const dropDuplicateNames = <T extends { name: string }>(
+  triggers: T[],
+  kind: string,
+  logger: Logger,
+): T[] => {
+  const seen = new Set<string>();
+  return triggers.filter((trigger) => {
+    if (!seen.has(trigger.name)) {
+      seen.add(trigger.name);
+      return true;
+    }
+    logger.warn(
+      `Skipping duplicate ${kind} trigger "${trigger.name}": the first one with this name is used`,
+    );
+    return false;
+  });
 };

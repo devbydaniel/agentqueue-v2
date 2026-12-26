@@ -25,6 +25,10 @@ import {
   MatrixCallCallbackHandler,
   MatrixCallCallbackHandlerFactory,
 } from '../matrix/matrix-call.callback-handler.js';
+import {
+  AgUiCallbackHandler,
+  AgUiCallbackHandlerFactory,
+} from '../ag-ui/ag-ui.callback-handler.js';
 import { TracingEnrichmentHandlerFactory } from '../callbacks/handlers/tracing-enrichment.callback-handler.js';
 import { RunEventCallbackHandler } from '../callbacks/handlers/run-event.callback-handler.js';
 import { RunEventRepository } from './run-event.repository.js';
@@ -37,6 +41,7 @@ interface SourceHandlers {
   /** Speaks the reply into the session's live call, if one is in progress. */
   matrixCallHandler: MatrixCallCallbackHandler | undefined;
   taprootHandler: TaprootCallbackHandler | undefined;
+  agUiHandler: AgUiCallbackHandler | undefined;
 }
 
 export interface RunHandlerBundle extends SourceHandlers {
@@ -53,12 +58,14 @@ type BuildableRun = TraceableRun & {
 
 @Injectable()
 export class RunHandlerBuilder {
+  // eslint-disable-next-line max-params -- injected by NestJS, one factory per channel
   constructor(
     private readonly linearFactory: LinearCallbackHandlerFactory,
     private readonly slackStreamingFactory: SlackStreamingCallbackHandlerFactory,
     private readonly matrixStreamingFactory: MatrixStreamingCallbackHandlerFactory,
     private readonly matrixCallFactory: MatrixCallCallbackHandlerFactory,
     private readonly taprootFactory: TaprootCallbackHandlerFactory,
+    private readonly agUiFactory: AgUiCallbackHandlerFactory,
     private readonly tracingFactory: TracingEnrichmentHandlerFactory,
     private readonly runEventRepository: RunEventRepository,
   ) {}
@@ -87,6 +94,7 @@ export class RunHandlerBuilder {
       matrixStreamingHandler: undefined,
       matrixCallHandler: undefined,
       taprootHandler: undefined,
+      agUiHandler: undefined,
     };
     const { externalSessionId, triggerName } = run;
     if (!externalSessionId || !triggerName) return handlers;
@@ -121,6 +129,12 @@ export class RunHandlerBuilder {
       case 'taproot':
         handlers.taprootHandler = this.taprootFactory.createForRun(
           triggerName,
+          externalSessionId,
+        );
+        break;
+      case 'ag-ui':
+        handlers.agUiHandler = this.agUiFactory.createForRun(
+          run.id,
           externalSessionId,
         );
         break;
