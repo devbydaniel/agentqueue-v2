@@ -102,6 +102,8 @@ export interface TaprootTrigger {
   base_url: string;
   /** Shared secret Taproot signs its webhooks with (`Taproot-Signature`). */
   signing_secret: string;
+  /** Taproot's `TAPROOT_API_TOKEN`, sent with activities; needed once it has a password. */
+  api_token?: string;
   cwd: string;
   /** Template vars: chatId, pageTitle, agentName, cwd. */
   append_system_prompt?: string;

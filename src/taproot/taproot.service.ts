@@ -48,7 +48,12 @@ export class TaprootService {
     try {
       const response = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(trigger.api_token
+            ? { Authorization: `Bearer ${trigger.api_token}` }
+            : {}),
+        },
         body: JSON.stringify(activity),
         signal: AbortSignal.timeout(POST_TIMEOUT_MS),
       });
