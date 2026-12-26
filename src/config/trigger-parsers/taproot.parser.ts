@@ -21,13 +21,13 @@ const isHttpUrl = (value: string): boolean => {
   }
 };
 
-/**
- * The webhook can start a run with full shell access, so a secret whose
- * `${VAR}` did not resolve must not become a literal, guessable secret.
- */
-const hasResolvedSecret = (trigger: Record<string, unknown>): boolean => {
-  const secret = interpolateEnvVars(trigger['signing_secret'] as string);
-  return secret.trim() !== '' && !/\$\{[^}]+\}/.test(secret);
+/** The value with its `${VAR}`s filled in; undefined if empty or one is unset. */
+const resolveSecret = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const secret = interpolateEnvVars(value);
+  return secret.trim() === '' || /\$\{[^}]+\}/.test(secret)
+    ? undefined
+    : secret;
 };
 
 const configProblem = (
@@ -36,7 +36,9 @@ const configProblem = (
   if (!isHttpUrl(trigger['base_url'] as string)) {
     return 'base_url must be an http:// or https:// URL';
   }
-  if (!hasResolvedSecret(trigger)) {
+  // the webhook can start a run with full shell access, so an unresolved
+  // `${VAR}` must not become a literal, guessable secret
+  if (resolveSecret(trigger['signing_secret']) === undefined) {
     return 'signing_secret is empty or references an unset environment variable';
   }
   return undefined;
@@ -55,7 +57,20 @@ const validate = (
     logger.warn(`Skipping taproot trigger "${name}": ${problem}`);
     return false;
   }
+  if (trigger['api_token'] && !resolveSecret(trigger['api_token'])) {
+    logger.warn(
+      `Taproot trigger "${name}": api_token references an unset environment variable; posting activities without it`,
+    );
+  }
   return validateCwd(trigger['cwd'] as string, name, 'taproot', logger);
+};
+
+const optionalApiToken = (
+  entry: Record<string, unknown>,
+): Pick<TaprootTrigger, 'api_token'> => {
+  // a trailing newline from a mounted secret is not valid in a header
+  const token = resolveSecret(entry['api_token'])?.trim();
+  return token ? { api_token: token } : {};
 };
 
 const mapEntry = (entry: Record<string, unknown>): TaprootTrigger => ({
@@ -63,6 +78,7 @@ const mapEntry = (entry: Record<string, unknown>): TaprootTrigger => ({
   type: 'taproot',
   base_url: trimTrailingSlashes(entry['base_url'] as string),
   signing_secret: interpolateEnvVars(entry['signing_secret'] as string),
+  ...optionalApiToken(entry),
   cwd: normalizeCwd(entry['cwd'] as string, 'taproot trigger cwd'),
   ...(entry['append_system_prompt']
     ? { append_system_prompt: entry['append_system_prompt'] as string }

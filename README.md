@@ -104,6 +104,7 @@ In production, set the `DATABASE_URL` environment variable.
 | `LINEAR_SIGNING_SECRET` | No | Referenced via `${VAR}` in trigger config |
 | `LINEAR_API_KEY` | No | Referenced via `${VAR}` in trigger config |
 | `TAPROOT_SIGNING_SECRET` | No | Referenced via `${VAR}` as a Taproot trigger's `signing_secret` |
+| `TAPROOT_API_TOKEN` | No | Referenced via `${VAR}` as a Taproot trigger's `api_token` |
 | `TELEGRAM_MAIN_BOT_TOKEN` | No | Optional example variable for Telegram trigger bot tokens |
 | `TELEGRAM_MAIN_WEBHOOK_SECRET` | No | Optional example variable for Telegram webhook secret tokens |
 
@@ -481,6 +482,7 @@ triggers:
     type: taproot
     base_url: http://taproot.taproot.svc.cluster.local
     signing_secret: ${TAPROOT_SIGNING_SECRET}
+    # api_token: ${TAPROOT_API_TOKEN}   # needed when Taproot has a password
     cwd: ~/agents/assistant
     append_system_prompt: |
       You are answering in Taproot chat {{chatId}} on page "{{pageTitle}}".
@@ -517,7 +519,8 @@ outermost first. `stop` aborts the chat's queued runs (their rows are marked
 run, if any, and answers with one `stopped`; the aborted runs report nothing
 else.
 
-The run reports back to `POST {base_url}/api/agent/chats/<chatId>/activities`:
+The run reports back to `POST {base_url}/api/agent/chats/<chatId>/activities`,
+with `api_token` as the bearer token if the trigger has one:
 
 | Body | When |
 |---|---|

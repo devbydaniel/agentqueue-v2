@@ -932,4 +932,29 @@ describe('TriggerConfigService', () => {
     });
     expect(service.getTaprootTrigger('nightly')).toBeUndefined();
   });
+
+  it('should resolve a taproot api_token and drop an unset one', () => {
+    const taproot = (name: string, api_token: string) => ({
+      name,
+      type: 'taproot',
+      base_url: 'https://taproot.example',
+      signing_secret: 'secret',
+      api_token,
+      cwd: '/tmp/assistant',
+    });
+    process.env['TEST_TAPROOT_TOKEN'] = 'token\n';
+    mockConfigFile({
+      triggers: [
+        taproot('with', '${TEST_TAPROOT_TOKEN}'),
+        taproot('unset', '${TEST_TAPROOT_UNSET}'),
+      ],
+    });
+
+    service = createService();
+    delete process.env['TEST_TAPROOT_TOKEN'];
+
+    expect(service.getTaprootTrigger('with')?.api_token).toBe('token');
+    expect(service.getTaprootTrigger('unset')).toBeDefined();
+    expect(service.getTaprootTrigger('unset')).not.toHaveProperty('api_token');
+  });
 });

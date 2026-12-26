@@ -40,6 +40,22 @@ describe('TaprootService', () => {
     );
   });
 
+  it('sends the api token when the trigger has one', async () => {
+    await service.postActivity({ ...trigger, api_token: 'token' }, 'chat-1', {
+      type: 'done',
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer token',
+        },
+      }),
+    );
+  });
+
   it('logs and drops a non-2xx answer without throwing', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn');
     fetchMock.mockResolvedValue(new Response('no such chat', { status: 404 }));
