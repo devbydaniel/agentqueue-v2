@@ -31,6 +31,12 @@ async function bootstrap() {
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port);
+
+  // NODE_ENV is for this server, which has read it by now. Agent shells and
+  // subagents inherit process.env, and with `production` in it `npm ci` in the
+  // repo they work on skips dev dependencies without an error.
+  delete process.env.NODE_ENV;
+
   logger.log(`Application listening on port ${port}`);
   logger.log(`Swagger docs at http://localhost:${port}/docs`);
 }
