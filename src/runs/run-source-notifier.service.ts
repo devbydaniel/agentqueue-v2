@@ -5,6 +5,7 @@ import type { LinearCallbackHandler } from '../callbacks/handlers/linear.callbac
 import type { SlackStreamingCallbackHandler } from '../slack/slack-streaming.callback-handler.js';
 import type { MatrixStreamingCallbackHandler } from '../matrix/matrix-streaming.callback-handler.js';
 import type { TaprootCallbackHandler } from '../callbacks/handlers/taproot.callback-handler.js';
+import type { AgUiCallbackHandler } from '../ag-ui/ag-ui.callback-handler.js';
 import { TelegramService } from '../telegram/telegram.service.js';
 
 export interface SuccessNotificationContext {
@@ -13,6 +14,7 @@ export interface SuccessNotificationContext {
   slackStreamingHandler: SlackStreamingCallbackHandler | undefined;
   matrixStreamingHandler: MatrixStreamingCallbackHandler | undefined;
   taprootHandler: TaprootCallbackHandler | undefined;
+  agUiHandler: AgUiCallbackHandler | undefined;
 }
 
 export interface ErrorNotificationContext {
@@ -20,6 +22,7 @@ export interface ErrorNotificationContext {
   slackStreamingHandler: SlackStreamingCallbackHandler | undefined;
   matrixStreamingHandler: MatrixStreamingCallbackHandler | undefined;
   taprootHandler: TaprootCallbackHandler | undefined;
+  agUiHandler: AgUiCallbackHandler | undefined;
 }
 
 @Injectable()
@@ -75,6 +78,8 @@ export class RunSourceNotifier {
         taprootHandler.emitDone(),
       );
     }
+
+    ctx.agUiHandler?.emitDone();
   }
 
   async notifyError(run: Run, ctx: ErrorNotificationContext): Promise<void> {
@@ -118,6 +123,16 @@ export class RunSourceNotifier {
         taprootHandler.emitError(run.errorMessage ?? 'The run failed.'),
       );
     }
+
+    ctx.agUiHandler?.emitError(run.errorMessage ?? 'The run failed.');
+  }
+
+  /**
+   * The run was stopped by the user of its source, which answered the stop
+   * itself. Only AG-UI hears about it: its client waits for the run to end.
+   */
+  notifyStopped(ctx: Pick<ErrorNotificationContext, 'agUiHandler'>): void {
+    ctx.agUiHandler?.emitStopped();
   }
 
   private async emitSafe(

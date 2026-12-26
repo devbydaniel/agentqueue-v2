@@ -17,6 +17,8 @@ import { RunHandlerBuilder } from './run-handler-builder.service.js';
 import { RunSourceNotifier } from './run-source-notifier.service.js';
 import { LinearCallbackHandlerFactory } from '../callbacks/handlers/linear.callback-handler.js';
 import { TaprootCallbackHandlerFactory } from '../callbacks/handlers/taproot.callback-handler.js';
+import { AgUiStreamsService } from '../ag-ui/ag-ui-streams.service.js';
+import { AgUiCallbackHandlerFactory } from '../ag-ui/ag-ui.callback-handler.js';
 import { SlackStreamingCallbackHandlerFactory } from '../slack/slack-streaming.callback-handler.js';
 import { MatrixStreamingCallbackHandlerFactory } from '../matrix/matrix-streaming.callback-handler.js';
 import { MatrixCallCallbackHandlerFactory } from '../matrix/matrix-call.callback-handler.js';
@@ -204,6 +206,8 @@ describe('RunProcessorService', () => {
           useValue: { createForRun: jest.fn() },
         },
         { provide: TaprootCallbackHandlerFactory, useValue: taprootFactory },
+        AgUiStreamsService,
+        AgUiCallbackHandlerFactory,
         { provide: TracingEnrichmentHandlerFactory, useValue: tracingFactory },
         { provide: TelegramService, useValue: telegramService },
         { provide: RUN_EVENT_HANDLERS, useValue: [] },

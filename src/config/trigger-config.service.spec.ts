@@ -932,4 +932,29 @@ describe('TriggerConfigService', () => {
     });
     expect(service.getTaprootTrigger('nightly')).toBeUndefined();
   });
+
+  it('should load ag-ui triggers and drop unusable ones', () => {
+    const agUi = (name: string, token: string) => ({
+      name,
+      type: 'ag-ui',
+      token,
+      cwd: '/tmp/assistant',
+    });
+    process.env['TEST_AG_UI_TOKEN'] = 'token\n';
+    mockConfigFile({
+      triggers: [
+        agUi('assistant', '${TEST_AG_UI_TOKEN}'),
+        agUi('assistant', 'a duplicate'),
+        agUi('unset', '${TEST_AG_UI_UNSET}'),
+        agUi('not/a/name', 'token'),
+      ],
+    });
+
+    service = createService();
+    delete process.env['TEST_AG_UI_TOKEN'];
+
+    expect(service.getAgUiTrigger('assistant')?.token).toBe('token');
+    expect(service.getAgUiTrigger('unset')).toBeUndefined();
+    expect(service.getAgUiTrigger('not/a/name')).toBeUndefined();
+  });
 });

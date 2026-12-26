@@ -8,6 +8,7 @@ export const runSources = [
   'slack',
   'matrix',
   'taproot',
+  'ag-ui',
   'spawned',
 ] as const;
 

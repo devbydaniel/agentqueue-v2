@@ -5,7 +5,9 @@ import {
 } from '../trigger-config.interface.js';
 import { normalizeCwd } from '../../common/utils/cwd-path.js';
 import {
+  dropDuplicateNames,
   hasRequiredFields,
+  hasResolvedSecret,
   trimTrailingSlashes,
   validateCwd,
 } from './common.js';
@@ -21,22 +23,13 @@ const isHttpUrl = (value: string): boolean => {
   }
 };
 
-/**
- * The webhook can start a run with full shell access, so a secret whose
- * `${VAR}` did not resolve must not become a literal, guessable secret.
- */
-const hasResolvedSecret = (trigger: Record<string, unknown>): boolean => {
-  const secret = interpolateEnvVars(trigger['signing_secret'] as string);
-  return secret.trim() !== '' && !/\$\{[^}]+\}/.test(secret);
-};
-
 const configProblem = (
   trigger: Record<string, unknown>,
 ): string | undefined => {
   if (!isHttpUrl(trigger['base_url'] as string)) {
     return 'base_url must be an http:// or https:// URL';
   }
-  if (!hasResolvedSecret(trigger)) {
+  if (!hasResolvedSecret(trigger, 'signing_secret')) {
     return 'signing_secret is empty or references an unset environment variable';
   }
   return undefined;
@@ -71,23 +64,6 @@ const mapEntry = (entry: Record<string, unknown>): TaprootTrigger => ({
 });
 
 /** The webhook route is `/webhooks/taproot/:name`, so names must be unique. */
-const dropDuplicateNames = (
-  triggers: TaprootTrigger[],
-  logger: Logger,
-): TaprootTrigger[] => {
-  const seen = new Set<string>();
-  return triggers.filter((trigger) => {
-    if (!seen.has(trigger.name)) {
-      seen.add(trigger.name);
-      return true;
-    }
-    logger.warn(
-      `Skipping duplicate taproot trigger "${trigger.name}": the first one with this name is used`,
-    );
-    return false;
-  });
-};
-
 export const parseTaprootTriggers = (
   raw: Record<string, unknown>[],
   logger: Logger,
@@ -97,5 +73,6 @@ export const parseTaprootTriggers = (
       .filter((t) => t['type'] === 'taproot')
       .filter((t) => validate(t, logger))
       .map(mapEntry),
+    'taproot',
     logger,
   );

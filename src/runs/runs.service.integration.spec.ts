@@ -39,7 +39,11 @@ describe('RunsService.stopSessionRuns (integration)', () => {
   let processor: RunProcessorService;
   let boss: { send: jest.Mock; cancel: jest.Mock };
   let piSessionFactory: { create: jest.Mock; close: jest.Mock };
-  let sourceNotifier: { notifySuccess: jest.Mock; notifyError: jest.Mock };
+  let sourceNotifier: {
+    notifySuccess: jest.Mock;
+    notifyError: jest.Mock;
+    notifyStopped: jest.Mock;
+  };
 
   /** A pi session whose prompt works until it is aborted. */
   function workingSession() {
@@ -101,6 +105,7 @@ describe('RunsService.stopSessionRuns (integration)', () => {
     sourceNotifier = {
       notifySuccess: jest.fn().mockResolvedValue(undefined),
       notifyError: jest.fn().mockResolvedValue(undefined),
+      notifyStopped: jest.fn(),
     };
     const appConfig = { runTimeoutMs: 60_000 } as AppConfigService;
     const handlerBuilder = {
@@ -128,6 +133,7 @@ describe('RunsService.stopSessionRuns (integration)', () => {
       new RunEventRepository(getTestDb()),
       boss as unknown as Boss,
       appConfig,
+      new ExternalSessionRepository(getTestDb()),
     );
   });
 

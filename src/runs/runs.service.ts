@@ -12,6 +12,7 @@ import { RunProcessorService } from './run-processor.service.js';
 import { RunRepository } from './run.repository.js';
 import type { CreateRunCommand, ListRunsFilters } from './run.repository.js';
 import { RunEventRepository } from './run-event.repository.js';
+import { ExternalSessionRepository } from './external-session.repository.js';
 import type { RunEventPagination } from './run-event.repository.js';
 import type { Run } from '../database/runs.schema.js';
 import type { RunEvent } from '../database/run-events.schema.js';
@@ -31,6 +32,7 @@ export interface EnqueueRunCommand {
     | 'slack'
     | 'matrix'
     | 'taproot'
+    | 'ag-ui'
     | 'spawned';
   triggerName?: string;
   parentRunId?: string;
@@ -39,6 +41,8 @@ export interface EnqueueRunCommand {
   externalSessionId?: string;
   appendSystemPrompt?: string;
   timeoutMs?: number;
+  /** Called with the new run's id before it is queued, so before it can start. */
+  onCreated?: (runId: string) => void;
 }
 
 export interface StopSessionRunsResult {
@@ -71,6 +75,7 @@ export class RunsService {
     private readonly runEventRepository: RunEventRepository,
     @Inject(BOSS) private readonly boss: Boss,
     private readonly appConfigService: AppConfigService,
+    private readonly externalSessionRepository: ExternalSessionRepository,
   ) {}
 
   /**
@@ -163,6 +168,18 @@ export class RunsService {
     );
   }
 
+  /**
+   * Whether the next run of the session continues a pi session, or will once
+   * the one queued or working now has ended.
+   */
+  async hasSession(externalSessionId: string): Promise<boolean> {
+    return (
+      (await this.externalSessionRepository.findSessionId(
+        externalSessionId,
+      )) !== null || this.hasUnfinishedSessionRuns(externalSessionId)
+    );
+  }
+
   async findTriggerNameByExternalSessionId(
     externalSessionId: string,
   ): Promise<string | null> {
@@ -191,6 +208,7 @@ export class RunsService {
     };
 
     const run = await this.runRepository.create(createCommand);
+    command.onCreated?.(run.id);
 
     let jobId: string | null;
     try {

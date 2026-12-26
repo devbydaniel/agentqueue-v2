@@ -1,6 +1,6 @@
 # AgentQueue v2
 
-Centralized agent orchestrator for AI agent workloads. Receives triggers (cron schedules, Linear webhooks, GitHub webhooks, Telegram webhooks, Taproot chat webhooks), resolves a working directory, and runs a [pi](https://github.com/earendil-works/pi) SDK session against it.
+Centralized agent orchestrator for AI agent workloads. Receives triggers (cron schedules, Linear webhooks, GitHub webhooks, Telegram webhooks, AG-UI clients, Taproot chat webhooks), resolves a working directory, and runs a [pi](https://github.com/earendil-works/pi) SDK session against it.
 
 ## Architecture
 
@@ -128,6 +128,10 @@ All endpoints except health and webhooks require `Authorization: Bearer <AUTH_TO
 | `GET` | `/webhooks/linear/:agentName` | Public | Linear webhook URL verification |
 | `POST` | `/webhooks/github` | Signature | Receive GitHub webhooks |
 | `POST` | `/webhooks/telegram/:botName` | Secret header | Receive Telegram bot webhooks |
+| `POST` | `/ag-ui/:name` | Trigger token | Run an agent for an AG-UI client, streamed as SSE |
+| `GET` | `/ag-ui/:name/capabilities` | Trigger token | The agent's AG-UI capabilities |
+| `GET` | `/ag-ui/:name/threads/:threadId/runs/:runId` | Trigger token | Attach to a run again |
+| `POST` | `/ag-ui/:name/threads/:threadId/stop` | Trigger token | Stop a thread's runs |
 | `POST` | `/webhooks/taproot/:name` | Signature | Receive Taproot chat webhooks (`message`, `stop`) |
 
 Swagger docs are available at `/docs` when the server is running.
@@ -276,7 +280,7 @@ npm run db:rollback
 
 ### Trigger Config
 
-Triggers are defined in `~/.agentqueue/triggers.yaml`. Supported types: cron, Telegram, Slack, Matrix, Linear, Taproot and GitHub.
+Triggers are defined in `~/.agentqueue/triggers.yaml`. Supported types: cron, Telegram, Slack, Matrix, Linear, AG-UI, Taproot and GitHub.
 
 #### Cron Triggers
 
@@ -438,8 +442,8 @@ for glibc only; it is loaded when a call starts.
 #### Steering
 
 Runs of the same external session (a Matrix thread, a Telegram chat, a
-Taproot chat) never run in parallel. When a Matrix, Telegram or Taproot message
-arrives while its session's run is working, it is not queued as a new run but
+Taproot chat, an AG-UI thread) never run in parallel. When a Matrix, Telegram,
+Taproot or AG-UI message arrives while its session's run is working, it is not queued as a new run but
 delivered into the running pi session with `steer()`: the agent sees it after
 its current tool calls, before its next model request, and carries on with it.
 A message that lands just as the agent finishes still gets a turn in the same
@@ -470,10 +474,58 @@ The run's shell gets the trigger's token as `LINEAR_API_KEY`, so the agent's `li
 
 For Linear-triggered runs, AgentQueue stores the incoming Linear `agentSessionId` as an internal `externalSessionId` so follow-up webhook events can resume or abort the same underlying agent session. A stop signal aborts the session's queued runs, so they never start, then its running run, and answers with one `response`: "Agent stopped by user request." if it cancelled or stopped anything, otherwise "No active session found to stop.". The stopped runs post no `error`. Runs that fail or time out still post their `error`.
 
+#### AG-UI Triggers
+
+Offer an agent to any client that speaks [AG-UI](https://docs.ag-ui.com) 1.0,
+such as Taproot or a CopilotKit app. Each thread is one pi session.
+
+```yaml
+triggers:
+  - name: assistant
+    type: ag-ui
+    token: ${ASSISTANT_AG_UI_TOKEN}
+    cwd: ~/agents/assistant
+    append_system_prompt: |            # optional
+      You are answering in thread {{threadId}}.
+    # timeout_ms: 1800000              # optional
+```
+
+The client sends its `RunAgentInput` to `POST /ag-ui/<name>` with
+`Authorization: Bearer <token>` and gets the run as an SSE stream: text as it
+is written, tool calls with arguments and results (cut at 10,000 characters),
+and the outcome. The token lets the client start runs with full shell access,
+so a trigger whose token is empty or names an unset `${VAR}` is not registered.
+Template variables: `{{threadId}}`, `{{agentName}}`, `{{cwd}}`.
+
+- **Messages:** AG-UI sends the whole conversation with every run. The pi
+  session remembers it, so only the user's new messages become the prompt. A
+  thread without a session gets the earlier messages as a transcript.
+- **Context:** `context` entries and system or developer messages go into the
+  system prompt of each run, so the agent always has the current ones. A
+  message steered into a running run doesn't update them.
+- **Not used:** the client's `tools`, `state`, `forwardedProps` and `resume`.
+  Images and files in messages are skipped.
+
+AG-UI leaves some things open that a long-running agent needs. A client that
+doesn't know these additions works without them. `GET /ag-ui/<name>/capabilities`
+declares them as `custom.threadControl`:
+
+| Capability | What it means |
+|---|---|
+| `steer` | A run may be started while another one works on the thread. Its message is [steered](#steering) in. Once the agent reads it, the older run ends with the outcome `cancelled` and the answer continues in the new one. |
+| `stop` | `POST …/threads/<threadId>/stop` aborts the thread's running and queued runs. Their streams end with the outcome `cancelled`. |
+| `reattach` | `GET …/threads/<threadId>/runs/<runId>` streams a run from its start and then live, up to 24 hours after it ended. Sending the same `runId` again does the same instead of starting a second run. |
+
+Closing the connection does **not** stop the agent; use `stop`. Streams live in
+memory: after a restart of agentqueue its runs are gone, and attaching to one
+answers `404`.
+
 #### Taproot Triggers
 
-Answer chats in Taproot, an outliner: a chat is a block in the outline, and
-each chat is one pi session.
+Answer chats in Taproot up to version 0.32. Later versions use an
+[AG-UI trigger](#ag-ui-triggers) instead.
+
+A chat is a block in Taproot's outline, and each chat is one pi session.
 
 ```yaml
 triggers:
@@ -597,6 +649,7 @@ Every agent run streams events to registered callback handlers:
 | **Langfuse** | Global | Sends traces to Langfuse (enabled when `LANGFUSE_SECRET_KEY` is set) |
 | **Run event** | Per-run | Persists filtered agent events for `GET /runs/:id/events` |
 | **Linear** | Per-run | Posts agent responses and errors back to Linear for Linear webhook runs |
+| **AG-UI** | Per-run | Streams the run to its AG-UI client |
 | **Taproot** | Per-run | Posts assistant messages, tool status, completion and errors back to the Taproot chat |
 | **Assistant message** | Per-run/internal | Captures the last assistant reply so Telegram runs can send it back to the chat |
 
@@ -607,6 +660,7 @@ src/
 ├── main.ts                           # Entry point, Swagger setup
 ├── app.module.ts                     # Root module
 ├── instrumentation.ts                # OpenTelemetry / Langfuse init
+├── ag-ui/                            # AG-UI endpoint, event streams, pi-to-AG-UI translation
 ├── auth/                             # Bearer auth guard + @Public()
 ├── callbacks/                        # Event handlers (logger, Langfuse, Linear, Telegram helpers, run events)
 ├── config/                           # Env + trigger config
