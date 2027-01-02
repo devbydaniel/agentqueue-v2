@@ -14,6 +14,7 @@ import type {
   TelegramTrigger,
   TriggersFile,
 } from './trigger-config.interface.js';
+import { readIncludedTriggers } from './trigger-files.js';
 import { parseCronTriggers } from './trigger-parsers/cron.parser.js';
 import {
   parseLinearTriggers,
@@ -200,11 +201,21 @@ export class TriggerConfigService implements OnModuleInit {
       // eslint-disable-next-line security/detect-non-literal-fs-filename -- path is built from os.homedir(), not user input
       const content = readFileSync(configPath, 'utf-8');
       const parsed = yaml.load(content) as TriggersFile | null;
-      if (!parsed?.triggers) return { ...EMPTY_TRIGGERS };
+      if (!parsed) return { ...EMPTY_TRIGGERS };
 
-      const raw = this.dropPausedTriggers(
-        parsed.triggers as unknown as Record<string, unknown>[],
-      );
+      const mainEntries = (parsed.triggers ?? []) as unknown as Record<
+        string,
+        unknown
+      >[];
+      const raw = this.dropPausedTriggers([
+        ...mainEntries,
+        ...readIncludedTriggers(
+          parsed.include,
+          configPath,
+          mainEntries,
+          this.logger,
+        ),
+      ]);
       const result: LoadedTriggers = {
         cron: parseCronTriggers(raw, this.logger),
         linear: parseLinearTriggers(raw, this.logger),
@@ -220,9 +231,7 @@ export class TriggerConfigService implements OnModuleInit {
         // eslint-disable-next-line security/detect-object-injection -- type is a known key of LoadedTriggers
         const count = result[type].length;
         if (count > 0) {
-          this.logger.log(
-            `Loaded ${count} ${type} trigger(s) from ${configPath}`,
-          );
+          this.logger.log(`Loaded ${count} ${type} trigger(s)`);
         }
       }
       return result;
