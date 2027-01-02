@@ -1,24 +1,34 @@
 services:
-  app:
-    build: .
+  agentqueue:
+    image: ghcr.io/devbydaniel/agentqueue-v2:latest
     restart: unless-stopped
+    init: true
     ports:
-      - '${PORT:-3000}:3000'
+      # Only reachable from this machine. See "Security" in the README before
+      # you change that.
+      - '127.0.0.1:${PORT:-3000}:3000'
     env_file: .env
     environment:
       NODE_ENV: production
+      PORT: 3000
+      AUTH_TOKEN: ${AUTH_TOKEN:?set AUTH_TOKEN in .env}
       DATABASE_URL: postgres://agentqueue:agentqueue@postgres:5432/agentqueue
     volumes:
-      - ${AGENTQUEUE_CONFIG:-~/.agentqueue}:/home/app/.agentqueue:ro
+      # Logins, pi settings and sessions
+      - home:/home/node
+      # triggers.yaml
+      - ./config:/home/node/.agentqueue:ro
+      # One folder per agent
+      - ./agents:/home/node/agents
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ['CMD', 'wget', '-qO-', 'http://localhost:3000/health']
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/health']
       interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 30s
 
   postgres:
     image: postgres:16
@@ -36,4 +46,5 @@ services:
       retries: 5
 
 volumes:
+  home:
   pgdata:

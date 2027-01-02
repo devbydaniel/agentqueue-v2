@@ -1,6 +1,128 @@
 # AgentQueue v2
 
-Centralized agent orchestrator for AI agent workloads. Receives triggers (cron schedules, Linear webhooks, GitHub webhooks, Telegram webhooks, AG-UI clients, Taproot chat webhooks), resolves a working directory, and runs a [pi](https://github.com/earendil-works/pi) SDK session against it.
+Centralized agent orchestrator for AI agent workloads. Receives triggers (cron schedules, Linear and GitHub webhooks, Telegram, Slack and Matrix messages, AG-UI clients), resolves a working directory, and runs a [pi](https://github.com/earendil-works/pi) SDK session against it.
+
+Agents get a shell and run without asking for permission. Read [Security](#security) before you connect anything to it.
+
+## Quick Start
+
+You need Docker with Compose and an API key for a model provider. This example uses Anthropic; [pi supports many others](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/providers.md).
+
+1. Create a folder with the Compose file and a first agent. An agent is a folder; its `AGENTS.md` holds the instructions.
+
+   ```bash
+   mkdir -p agentqueue/config agentqueue/agents/assistant
+   cd agentqueue
+   curl -fsSLO https://raw.githubusercontent.com/devbydaniel/agentqueue-v2/main/docker-compose.yml
+   echo "You are my assistant. Keep answers short." > agents/assistant/AGENTS.md
+   ```
+
+2. Put the secrets into a file named `.env`:
+
+   ```bash
+   echo "AUTH_TOKEN=$(openssl rand -hex 32)" > .env
+   echo "ANTHROPIC_API_KEY=sk-ant-..." >> .env
+   ```
+
+3. Start it:
+
+   ```bash
+   docker compose up -d --wait
+   ```
+
+4. Run the agent. The first call answers with a `runId`; use it in the second to read what the agent did.
+
+   ```bash
+   source .env
+   curl -s -X POST http://localhost:3000/runs \
+     -H "Authorization: Bearer $AUTH_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"cwd": "~/agents/assistant", "prompt": "Introduce yourself"}'
+
+   curl -s http://localhost:3000/runs/<runId>/events \
+     -H "Authorization: Bearer $AUTH_TOKEN"
+   ```
+
+5. Let it run on a schedule. Save this as `config/triggers.yaml`, then run `docker compose restart agentqueue`:
+
+   ```yaml
+   triggers:
+     - name: morning-note
+       schedule: "0 8 * * *"
+       cwd: ~/agents/assistant
+       prompt: "Write a short plan for today into notes/{{date}}.md"
+   ```
+
+   Schedules use UTC. For another time zone, add for example `TZ=Europe/Berlin` to `.env` and run `docker compose up -d`.
+
+Chat, webhook and other triggers are described under [Trigger Config](#trigger-config).
+
+### What is where
+
+| On your machine | In the container | |
+|---|---|---|
+| `config/` | `~/.agentqueue` | `triggers.yaml`, read-only |
+| `agents/` | `~/agents` | one folder per agent, with its `AGENTS.md` and its skills in `.agents/skills/` |
+| volume `home` | `~` | pi's settings, logins and sessions, and whatever agents store in their home directory |
+| volume `pgdata` | | the run history |
+
+The container runs as user ID 1000. If yours is different (`id -u`), agents can't write to `agents/` on Linux until you run `sudo chown -R 1000:1000 agents`.
+
+To choose the model or log in to a provider with a subscription, start pi in the container with `docker compose exec agentqueue pi`. `/login` signs you in, and in `/model`, `Ctrl+S` saves the selected model as the default for all runs.
+
+### More tools for your agents
+
+The image contains bash, git, curl, ripgrep and Node.js. For more, build your own image on top:
+
+```dockerfile
+FROM ghcr.io/devbydaniel/agentqueue-v2:latest
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends jq python3
+USER node
+```
+
+Save it as `Dockerfile` next to the Compose file, replace the `image:` line of `agentqueue` with `build: .`, and run `docker compose up -d --build`.
+
+### Update
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Database migrations run on start. Restarting ends the runs in progress.
+
+## Security
+
+An agent can do everything its user can: run any command, read and change every file it can reach, and use the network. Nobody confirms its commands. So two questions matter: who can start a run, and what can a run reach?
+
+### Who can start a run
+
+| Way in | Who gets through |
+|---|---|
+| `POST /runs`, flows | whoever has `AUTH_TOKEN` |
+| AG-UI | whoever has the trigger's `token` |
+| Telegram, Matrix | the `user_id` in the trigger |
+| Slack | the `user_id`, or **everyone in the channel** if you only set `channel_id` |
+| Linear | everyone who can assign or mention the agent in your workspace |
+| GitHub | **everyone who can cause the event.** The signature only proves that GitHub sent it. In a public repository, anyone can open an issue, comment or submit a review |
+
+Restrict GitHub triggers with a filter on the author, as in the [example](#github-triggers).
+
+### What a run can reach
+
+What an agent reads can steer it. A pull request, an issue, an email or a web page can contain instructions, and a model may follow them, even when you started the run yourself. No setting prevents this reliably, so limit what a run can reach:
+
+- **Secrets:** the agent's shell sees all environment variables of the server, including `AUTH_TOKEN` and your API keys. Only add what agents need, and use tokens with few permissions, for example a GitHub token for single repositories.
+- **Files:** mount only folders the agents may change. Don't mount your home directory or the Docker socket.
+- **Separate what doesn't belong together:** all agents of one instance share the same user, files and secrets. For an agent that handles untrusted input, run a second instance with its own secrets.
+- **Code you didn't write:** pi loads skills and extensions from the folder an agent works in. Set `"defaultProjectTrust": "never"` in `~/.pi/agent/settings.json` if agents work in other people's repositories.
+
+The container keeps agents away from the rest of your machine. Without Docker, they run with all rights of the user who starts agentqueue.
+
+### Network
+
+The Compose file only opens the port on your own machine. If GitHub or Linear has to reach it, put a reverse proxy with https in front and forward only `/webhooks/`. Telegram, Matrix and cron need no open port.
 
 ## Architecture
 
@@ -8,8 +130,8 @@ NestJS modular backend backed by Postgres (via raw `pg`) and pg-boss for job que
 
 ```text
 ┌─────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐
-│ Cron        │  │ Linear       │  │ GitHub       │  │ Telegram     │
-│ scheduler   │  │ webhooks     │  │ webhooks     │  │ webhooks     │
+│ Cron        │  │ Linear       │  │ GitHub       │  │ Chats        │
+│ scheduler   │  │ webhooks     │  │ webhooks     │  │ and AG-UI    │
 └──────┬──────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘
        │                │                 │                 │
        └────────────────┴─────────────────┴─────────────────┘
@@ -32,23 +154,20 @@ NestJS modular backend backed by Postgres (via raw `pg`) and pg-boss for job que
           └───────────┘   └───────────┘    └───────────┘    └───────────┘
 ```
 
-## Requirements
-
-- Node.js >= 22.19 (required by pi)
-- pi SDK (installed as an npm dependency, pinned; see `@earendil-works/pi-coding-agent` in `package.json`)
-
 ## Agent engine
 
 Each run is a pi session created in-process (`src/runs/pi-session.factory.ts`) in the run's `cwd`. The factory only adds the AgentQueue run-ID prompt and env var and any per-run `append_system_prompt`; everything else comes from pi's own configuration:
 
-- **Model, thinking level, project trust** — `~/.pi/agent/settings.json` (`defaultProvider`, `defaultModel`, `defaultThinkingLevel`, `defaultProjectTrust`). Unattended runs need `"defaultProjectTrust": "always"`, otherwise pi silently skips project skills under `.agents/skills`.
+- **Model, thinking level, project trust** — `~/.pi/agent/settings.json` (`defaultProvider`, `defaultModel`, `defaultThinkingLevel`, `defaultProjectTrust`). Without a default model, pi picks one for the provider it has credentials for. Projects count as trusted, so their skills under `.agents/skills` load, unless `defaultProjectTrust` is `"never"`.
 - **Credentials** — provider env vars (e.g. `ANTHROPIC_API_KEY`) or `~/.pi/agent/auth.json`.
 - **Extensions** — user extensions in `~/.pi/agent/extensions/` load for every run (e.g. phoenix tracing, subagents).
 - **Sessions** — stored as JSONL under `~/.pi/agent/sessions/`. Chat and Linear sources resume by pi session ID; an ID that no longer resolves starts a fresh session.
 
 A run fails when the prompt throws, when it is aborted (timeout or `POST /runs/:id/abort`), or when its final assistant message ends with `stopReason: "error"` (provider errors don't throw).
 
-## Quick Start
+## Development
+
+Needs Node.js 22.19 or later, and Docker for the database.
 
 ```bash
 # Install dependencies
@@ -104,8 +223,7 @@ In production, set the `DATABASE_URL` environment variable.
 | `LINEAR_SIGNING_SECRET` | No | Referenced via `${VAR}` in trigger config |
 | `LINEAR_API_KEY` | No | Referenced via `${VAR}` in trigger config |
 | `TAPROOT_SIGNING_SECRET` | No | Referenced via `${VAR}` as a Taproot trigger's `signing_secret` |
-| `TELEGRAM_MAIN_BOT_TOKEN` | No | Optional example variable for Telegram trigger bot tokens |
-| `TELEGRAM_MAIN_WEBHOOK_SECRET` | No | Optional example variable for Telegram webhook secret tokens |
+| `TELEGRAM_MAIN_BOT_TOKEN` | No | Example: referenced via `${VAR}` as a Telegram trigger's `bot_token` |
 
 ## API Endpoints
 
@@ -127,7 +245,6 @@ All endpoints except health and webhooks require `Authorization: Bearer <AUTH_TO
 | `POST` | `/webhooks/linear/:agentName` | Signature | Receive Linear Agent Interaction webhooks |
 | `GET` | `/webhooks/linear/:agentName` | Public | Linear webhook URL verification |
 | `POST` | `/webhooks/github` | Signature | Receive GitHub webhooks |
-| `POST` | `/webhooks/telegram/:botName` | Secret header | Receive Telegram bot webhooks |
 | `POST` | `/ag-ui/:name` | Trigger token | Run an agent for an AG-UI client, streamed as SSE |
 | `GET` | `/ag-ui/:name/capabilities` | Trigger token | The agent's AG-UI capabilities |
 | `GET` | `/ag-ui/:name/threads/:threadId/runs/:runId` | Trigger token | Attach to a run again |
@@ -146,7 +263,6 @@ Accepted request fields:
 
 - `cwd` (required)
 - `prompt` (required)
-- `prependSystemPrompt` (optional)
 - `appendSystemPrompt` (optional)
 - `timeoutMs` (optional)
 - `parentRunId` (optional) — the runId of the parent run. When set, the new run is recorded with `source: 'spawned'` and is grouped under the parent's Langfuse session. Intended for agents enqueueing child runs from inside a queue session; the executing agent's own runId is available as `$AGENTQUEUE_RUN_ID` and is also stated in its system prompt.
@@ -291,8 +407,7 @@ triggers:
   - name: daily-review
     schedule: "0 8 * * *"
     cwd: ~/dev/my-repo
-    prompt: "Run the morning review routine"
-    prepend_system_prompt: "Today is {{date}}."
+    prompt: "Today is {{date}}. Run the morning review routine."
 ```
 
 Template variables for cron: `{{triggerName}}`, `{{schedule}}`, `{{date}}`, `{{cwd}}`.
@@ -371,7 +486,12 @@ inline shell expression. It does **not** apply to Linear or Telegram triggers.
 
 #### Telegram Triggers
 
-Telegram triggers route inbound bot messages by `bot_name` and sender `user_id`.
+Create a bot with [@BotFather](https://t.me/BotFather) and give AgentQueue its
+token. AgentQueue fetches the messages from Telegram itself (long polling), so
+it needs no public address. A bot can only be polled by one running instance.
+
+Messages are routed by `bot_name` and the sender's `user_id`; messages from
+anyone else are ignored.
 Each accepted chat (and each topic in a threaded chat) keeps a persistent agent
 session that never expires. Send `/reset` or press the "new session" button to
 start a fresh one; queued runs are cancelled and a run still working is
@@ -380,25 +500,13 @@ steered into that run (see [Steering](#steering)) and marked with 👀.
 
 ```yaml
 triggers:
-  - name: daniel-assistant
+  - name: my-assistant
     type: telegram
     bot_name: main-bot
     bot_token: ${TELEGRAM_MAIN_BOT_TOKEN}
-    webhook_secret: ${TELEGRAM_MAIN_WEBHOOK_SECRET}
-    user_id: "123456789"
-    cwd: ~/dev/assistant
-    prepend_system_prompt: "You are replying to Daniel on Telegram."
-```
-
-Register the Telegram webhook against AgentQueue with the matching secret token:
-
-```bash
-curl -X POST "https://api.telegram.org/bot$TELEGRAM_MAIN_BOT_TOKEN/setWebhook" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "url": "https://your-host/webhooks/telegram/main-bot",
-    "secret_token": "'"$TELEGRAM_MAIN_WEBHOOK_SECRET"'"
-  }'
+    user_id: "123456789"   # your numeric Telegram user ID
+    cwd: ~/agents/assistant
+    append_system_prompt: "Answer in English."   # optional
 ```
 
 #### Matrix Triggers
@@ -632,6 +740,9 @@ triggers:
         in: ["changes_requested", "commented"]
       - field: repository.full_name
         equals: "myorg/my-repo"
+      # Without this, anyone who can review a PR can start a run
+      - field: review.author_association
+        in: ["OWNER", "MEMBER", "COLLABORATOR"]
     cwd: "~/dev/{{repository.name}}"
     prompt: |
       Address review feedback on PR #{{pull_request.number}} in {{repository.full_name}}.
@@ -642,9 +753,8 @@ triggers:
       PR URL: {{pull_request.html_url}}
 
       Check out the branch, read the review comments, address each one, push fixes.
-    prepend_system_prompt: |
-      You are working on {{repository.full_name}}.
     append_system_prompt: |
+      You are working on {{repository.full_name}}.
       Always use the pr-review-comments skill when addressing PR feedback.
 ```
 
@@ -713,9 +823,9 @@ src/
 │   └── dto/
 ├── speech/                           # TTS (OpenAI), transcription (Voxtral), PCM/turn/sentence helpers
 ├── taproot/                          # Posting activities back to Taproot chats
-├── telegram/                         # Telegram API client + response delivery
+├── telegram/                         # Telegram long polling + response delivery
 ├── triggers/                         # Cron scheduler
-└── webhooks/                         # Linear, GitHub, Taproot and Telegram webhook entrypoints/services
+└── webhooks/                         # Linear, GitHub and Taproot webhook entrypoints/services
 ```
 
 ## Running Tests
@@ -758,15 +868,12 @@ systemctl --user stop agentqueue     # Stop
 
 ## Docker
 
-```bash
-# Supporting services (Postgres) — dev or single-host prod
-docker compose -f docker-compose.services.yml up -d
+To run the full stack from your checkout instead of the published image:
 
-# Production — full stack (app + Postgres)
+```bash
+docker build -t ghcr.io/devbydaniel/agentqueue-v2:latest .
 docker compose up -d
 ```
-
-The production compose builds the app from the `Dockerfile`, wires it to Postgres, and includes health checks on both services. It reads additional env vars from `.env` (e.g. `AUTH_TOKEN`, `LANGFUSE_*`), while `DATABASE_URL` is overridden to use the internal Postgres service.
 
 ## CI Pipelines
 
@@ -778,6 +885,8 @@ The production compose builds the app from the `Dockerfile`, wires it to Postgre
 | `duplication-check.yml` | Code duplication analysis |
 | `pr-title.yml` | Enforce conventional commit PR titles |
 | `secret-scan.yml` | Scan for leaked secrets |
+| `docker.yml` | Build the image and start it as in the quick start |
+| `release-please.yml` | Keep a release PR up to date; merging it publishes the release and the image |
 
 ## License
 
