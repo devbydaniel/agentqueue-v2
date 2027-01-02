@@ -3,7 +3,7 @@ set -euo pipefail
 
 #─── Config ───────────────────────────────────────────────────────────────────
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-LABEL="${AGENTQUEUE_LABEL:-com.locaboo.agentqueue}"
+LABEL="${AGENTQUEUE_LABEL:-com.devbydaniel.agentqueue}"
 HEALTH_URL="http://localhost:${PORT:-3000}/health"
 HEALTH_TIMEOUT=15
 STDERR_LOG="$APP_DIR/logs/agentqueue.stderr.log"

@@ -1,0 +1,36 @@
+name: Docker
+
+on:
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - 'package*.json'
+      - 'src/database/migrations/**'
+      - '.github/workflows/docker.yml'
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build the image
+        run: docker build -t ghcr.io/devbydaniel/agentqueue-v2:latest .
+
+      - name: Start it as in the quick start
+        run: |
+          mkdir -p config agents/assistant
+          echo "AUTH_TOKEN=$(openssl rand -hex 32)" > .env
+          sudo chown -R 1000:1000 agents # the runner is not user 1000
+          docker compose up -d --wait --wait-timeout 120
+          curl -fsS http://localhost:3000/health
+
+      - name: Check what agents need
+        run: docker compose exec -T agentqueue bash -c 'pi --version && git --version && rg --version && touch ~/agents/assistant/x ~/.pi/agent/x'
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs

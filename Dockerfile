@@ -1,20 +1,38 @@
-FROM node:26-alpine AS builder
+# Both build stages run on the builder's own platform. npm downloads the native
+# packages for the target, so other architectures need no emulated install.
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS build
 WORKDIR /app
-COPY package*.json ./
-RUN npm ci
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci --ignore-scripts
 COPY . .
 RUN npm run build
 
-FROM node:26-alpine AS runner
-RUN addgroup -g 1001 -S app && adduser -S app -u 1001
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS deps
+ARG TARGETARCH
 WORKDIR /app
-COPY --from=builder --chown=app:app /app/dist ./dist
-COPY --from=builder --chown=app:app /app/node_modules ./node_modules
-COPY --from=builder --chown=app:app /app/package.json ./
-COPY --from=builder --chown=app:app /app/src/database/migrations ./src/database/migrations
-USER app
+COPY package.json package-lock.json .npmrc ./
+# npm calls amd64 x64.
+RUN npm ci --omit=dev --ignore-scripts --os=linux --libc=glibc \
+      --cpu="$(echo "$TARGETARCH" | sed s/amd64/x64/)"
+
+# Debian, not Alpine: agents expect bash and GNU tools, and the native module
+# for Matrix calls is built for glibc only.
+FROM node:26-bookworm-slim
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=deps /app/node_modules node_modules
+COPY --from=build /app/dist dist
+COPY package.json ./
+COPY src/database/migrations src/database/migrations
+
+# Appended, so that `pi` is available without shadowing system commands.
+ENV NODE_ENV=production \
+    HOME=/home/node \
+    PATH=$PATH:/app/node_modules/.bin
+USER node
+# Volumes mounted here take over these directories' owner.
+RUN mkdir -p /home/node/.agentqueue /home/node/.pi/agent /home/node/agents
 EXPOSE 3000
-# `--import ./dist/src/register-instrumentation.js` enables OTel auto-
-# instrumentation for the Claude Agent SDK via IITM. See that file's header
-# for why this is needed instead of in-code `manuallyInstrument()`.
-CMD ["sh", "-c", "npx dbmate --migrations-dir src/database/migrations --no-dump-schema up && node --import @opentelemetry/instrumentation/hook.mjs --import ./dist/src/register-instrumentation.js dist/src/main.js"]
+CMD ["sh", "-c", "dbmate --migrations-dir src/database/migrations --no-dump-schema up && exec node dist/src/main.js"]
