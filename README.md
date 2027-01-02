@@ -280,7 +280,7 @@ npm run db:rollback
 
 ### Trigger Config
 
-Triggers are defined in `~/.agentqueue/triggers.yaml`. Supported types: cron, Telegram, Slack, Matrix, Linear, AG-UI, Taproot and GitHub.
+Triggers are defined in `~/.agentqueue/triggers.yaml` and the files it includes. Supported types: cron, Telegram, Slack, Matrix, Linear, AG-UI, Taproot and GitHub.
 
 #### Cron Triggers
 
@@ -296,6 +296,39 @@ triggers:
 ```
 
 Template variables for cron: `{{triggerName}}`, `{{schedule}}`, `{{date}}`, `{{cwd}}`.
+
+#### Splitting triggers into files
+
+`triggers.yaml` can include more files with `include`, a list of paths or globs
+relative to it (absolute paths work too):
+
+```yaml
+include:
+  - triggers.d/*.md
+  - triggers.d/*.yaml
+triggers:
+  - name: telegram-me
+    # ...
+```
+
+An included `.yaml`/`.yml` file has its own `triggers:` list. A `.md` file is
+one cron or GitHub trigger: its frontmatter holds the trigger's fields and its
+body is the `prompt`, so a long prompt needs no YAML indentation:
+
+```markdown
+---
+name: daily-review
+schedule: "0 8 * * *"
+cwd: ~/dev/my-repo
+---
+Run the morning review routine.
+```
+
+Only the first `---` pair delimits the frontmatter; later `---` lines belong to
+the prompt. Included files can't include others. These problems are logged as
+errors at startup without affecting other triggers: a file that can't be parsed
+(skipped), a trigger whose name an earlier file already uses for the same type
+(skipped; Linear triggers may share a name) and a pattern that matches no file.
 
 #### Pausing a trigger
 

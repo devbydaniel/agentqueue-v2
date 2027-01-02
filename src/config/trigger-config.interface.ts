@@ -147,7 +147,9 @@ export interface GithubTrigger {
 }
 
 export interface TriggersFile {
-  triggers: (
+  /** Paths or globs of more trigger files, relative to this one. */
+  include?: string[];
+  triggers?: (
     | CronTrigger
     | LinearTrigger
     | GithubTrigger
